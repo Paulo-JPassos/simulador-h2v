@@ -298,6 +298,14 @@ textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border:1px 
   </div>
 </section>
 
+<section id="sB">
+  <h2>B-101 · Baterias (BESS)</h2>
+  <p class="note" id="bN">Estado de carga, profundidade de descarga, energia e potência do banco no período simulado.</p>
+  <div class="kpis" id="bK"></div>
+  <div class="leg"><span><i style="background:var(--bat)"></i>SOC médio diário</span><span><i style="background:var(--bat);opacity:.35;height:8px"></i>faixa mínimo–máximo do dia</span><span><i style="background:var(--heat);height:1px;border-top:2px dotted var(--heat)"></i>SOC mínimo (100 − DoD)</span><span><i style="background:var(--mut);height:1px;border-top:2px dotted var(--mut)"></i>SOC de reserva do PEM</span></div>
+  <div class="fig" style="min-height:250px"><svg id="cB"></svg></div>
+</section>
+
 <section class="two">
   <div><h2>H₂ por mês</h2><p class="note">kg produzidos no período simulado</p><div class="bars" id="mH"></div></div>
   <div><h2>Água purificada por mês</h2><p class="note">m³ de permeado da DCMD (antes do polimento)</p><div class="bars" id="mW"></div></div>
@@ -696,7 +704,7 @@ async function run(){if(busy){schedule();return}busy=true;try{const idx=indices(
   msg(`${idx.length.toLocaleString('pt-BR')} h simuladas em ${nf((performance.now()-t0)/1000,1)} s`,1);
   renderDerived();renderKPI();const want=$('#day').value;const days=[...new Set(Array.from(R.t,lday))];R.days=days;
   if(!days.includes(want))$('#day').value=days[Math.floor(days.length*0.78)];
-  renderDay();renderMonths();renderSankey();if(seen3d&&$('#m3').value!=='rsm')render3D()}catch(e){msg('Erro: '+e.message,0);console.error(e)}finally{busy=false}}
+  renderDay();renderMonths();renderBESS();renderSankey();if(seen3d&&$('#m3').value!=='rsm')render3D()}catch(e){msg('Erro: '+e.message,0);console.error(e)}finally{busy=false}}
 $('#run').addEventListener('click',run);
 $('#d0').addEventListener('change',schedule);$('#d1').addEventListener('change',schedule);
 
@@ -706,6 +714,34 @@ function totals(R){const s=c=>{let a=0;for(const v of R[c])a+=v;return a};const 
   const h2=s('h2'),Ps=s('Ps');const pemDC=Ps*(1/(P.etaIC/100));
   return{h2,w:s('perm')/1000,pv:s('Ppv'),dc:s('Pdc'),aux:s('Paux'),Ps,curt:s('curt'),unm:s('unm'),sun:s('sun'),Qu:s('Qu'),Qe:s('Qe'),Qc:s('Qc'),eta:eD?eN/eD*100:0,tc:tcN?tcS/tcN:0,
     sec:h2?(Ps*(1/(P.etaIC/100)+P.bop/100/(P.etaInv/100)))/h2:0,stack:h2?Ps/h2:0,ch:R.Pb.reduce((a,v)=>a+(v<0?-v:0),0),dis:R.Pb.reduce((a,v)=>a+(v>0?v:0),0),mk:s('mk')/1000,pg:s('pg')/1000,hours:n,pemDC,pemOn:R.Ps.reduce((a,v)=>a+(v>0),0)}}
+function bessStats(R){const E=P.Eb,smin=100-P.dod,useful=E*Math.max(0,P.socMax-smin)/100,n=R.t.length,yrs=n/8760;
+  let ch=0,dis=0,pc=0,pd=0,lo=Infinity,hi=-Infinity,sum=0,atMin=0,full=0;
+  for(let k=0;k<n;k++){const b=R.Pb[k],s=R.soc[k];if(b>0){dis+=b;pd=Math.max(pd,b)}else{ch-=b;pc=Math.max(pc,-b)}lo=Math.min(lo,s);hi=Math.max(hi,s);sum+=s;if(s<=smin+0.5)atMin++;if(s>=P.socMax-0.5)full++}
+  const out=dis/(P.etaD/100),loss=ch*(1-P.etaC/100)+out-dis,cyc=useful>0?out/useful:0,cpy=yrs>0?cyc/yrs:0;
+  const kP=1/(P.etaIC/100)+(P.bop/100)/(P.etaInv/100),night=P.minL/100*(R.D?.pem.Pnom||P.Pnom)*kP+P.Pctrl/1000/(P.etaInv/100);
+  return{E,smin,useful,ch,dis,out,loss,cyc,cpy,life:cpy>0?P.life/cpy:Infinity,pc,pd,lo,hi,avg:sum/n,atMin,full,n,crate:E>0?P.Pbn/E:0,auton:night>0?useful/night:0,night}}
+function renderBESS(){if(!R)return;const B=bessStats(R);R.B=B;
+  if(!(B.E>0)){$('#bK').innerHTML='';$('#bN').textContent='Sem BESS: a capacidade está em 0 kWh.';$('#cB').innerHTML='';return}
+  $('#bN').textContent=`Banco de ${nf(B.E,0)} kWh / ${nf(P.Pbn,1)} kW (${nf(B.crate,2)} C) a ${nf(P.Vb,0)} V: faixa útil de SOC ${nf(B.smin,0)}–${nf(P.socMax,0)} % (DoD ${nf(P.dod,0)} %).`;
+  const t=[[nf(B.useful,1)+' kWh','capacidade útil',`${nf(B.E,0)} kWh nominais`],[nf(B.ch,0)+' kWh','energia carregada',`pico ${nf(B.pc,2)} kW · ${nf(B.pc*1000/P.Vb,0)} A`],[nf(B.dis,0)+' kWh','energia entregue',`pico ${nf(B.pd,2)} kW · ${nf(B.pd*1000/P.Vb,0)} A`],
+    [nf(B.loss,0)+' kWh','perdas no BESS',`η ida e volta ${nf(P.etaC*P.etaD/100,1)} %`],[nf(B.cyc,0),'ciclos equivalentes',`${nf(B.cpy,0)} por ano`],
+    [Number.isFinite(B.life)?nf(Math.min(B.life,15),1)+' anos':'–','vida estimada',B.life>15?`por ciclagem daria ${nf(Math.min(B.life,99),0)} anos; limitada a ~15 anos de vida calendário`:`${nf(P.life,0)} ciclos no DoD de ${nf(P.dod,0)} %`],
+    [`${nf(B.lo,0)}–${nf(B.hi,0)} %`,'SOC mínimo e máximo',`médio ${nf(B.avg,0)} % · DoD máx. ${nf(100-B.lo,0)} %`],
+    [nf(B.atMin/B.n*100,0)+' %','tempo no SOC mínimo',`cheio ${nf(B.full/B.n*100,0)} % do tempo`],
+    [nf(B.auton,1)+' h','autonomia noturna',`PEM na carga mínima + controle: ${nf(B.night,2)} kW`]];
+  $('#bK').innerHTML=t.map(x=>`<div class="kpi"><b>${x[0]}</b><span>${x[1]} · ${x[2]}</span></div>`).join('');
+  const days=R.days||[...new Set(Array.from(R.t,lday))],mp=new Map(days.map((d,i)=>[d,i])),mn=days.map(()=>Infinity),mx=days.map(()=>-Infinity),sm=days.map(()=>0),ct=days.map(()=>0);
+  for(let k=0;k<R.t.length;k++){const i=mp.get(lday(R.t[k]));if(i===undefined)continue;const s=R.soc[k];mn[i]=Math.min(mn[i],s);mx[i]=Math.max(mx[i],s);sm[i]+=s;ct[i]++}
+  const xl=days.map((d,i)=>i===0||d.slice(8)==='01'?MES[+d.slice(5,7)-1]:'');
+  const svg=$('#cB');svg._draw=()=>{const W_=svg.clientWidth,H=svg.clientHeight;if(!W_)return;const m={l:40,r:12,t:8,b:24},w=W_-m.l-m.r,h=H-m.t-m.b,n=days.length;
+    const X=i=>m.l+(n<2?w/2:i*w/(n-1)),Y=v=>m.t+h-v/100*h;let g='';
+    for(const v of[0,25,50,75,100])g+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+    days.forEach((d,i)=>{if(xl[i])g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${xl[i]}</text>`});
+    const band=days.map((_,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(mx[i]).toFixed(1)}`).join('')+days.map((_,j)=>{const i=n-1-j;return`L${X(i).toFixed(1)} ${Y(mn[i]).toFixed(1)}`}).join('')+'Z';
+    g+=`<path d="${band}" fill="var(--bat)" opacity=".25"/>`;
+    g+=`<path d="${days.map((_,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(sm[i]/Math.max(1,ct[i])).toFixed(1)}`).join('')}" fill="none" stroke="var(--bat)" stroke-width="2"/>`;
+    g+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Y(B.smin)}" y2="${Y(B.smin)}" stroke="var(--heat)" stroke-dasharray="4 3"/><line x1="${m.l}" x2="${m.l+w}" y1="${Y(P.socRes)}" y2="${Y(P.socRes)}" stroke="var(--mut)" stroke-dasharray="4 3"/>`;
+    g+=`<text x="4" y="${m.t+8}">SOC %</text>`;svg.innerHTML=g};svg._draw()}
 function renderKPI(){const T=totals(R);R.T=T;const days=T.hours/24;
   const k=[[nf(T.h2,1)+' kg','H₂ produzido',`${nf(T.h2/days*1000,0)} g/dia`],[nf(T.w,2)+' m³','permeado DCMD',`${nf(T.w*1000/days,0)} L/dia`],[nf(T.pv/1000,2)+' MWh','energia FV (CC)',`η média ${nf(T.eta,1)} %`],[nf(T.sec,1),'kWh/kg (SEC)',`pilha ${nf(T.stack,1)} kWh/kg`],[nf(T.tc,1)+' °C','T célula média (sol)',`G > 200 W/m²`],[nf(T.pemOn/T.hours*100,0)+' %','tempo de PEM ligado',`${nf(T.curt,0)} kWh vertidos`]];
   $('#kpis').innerHTML=k.map(x=>`<div class="kpi"><b>${x[0]}</b><span>${x[1]} · ${x[2]}</span></div>`).join('')}
@@ -768,7 +804,7 @@ function chart(svg,ser,o={}){const draw=()=>{const W_=svg.clientWidth,H=svg.clie
   if(o.mark!=null)g+=`<line x1="${X(o.mark)}" x2="${X(o.mark)}" y1="${m.t}" y2="${m.t+h}" stroke="var(--ink)" stroke-width="1" opacity=".4"/>`;
   if(a0<0&&a1>0)g+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)"/>`;
   svg.innerHTML=g};svg._draw=draw;draw()}
-const ros=new ResizeObserver(es=>{for(const e of es)e.target._draw&&e.target._draw()});['#cP','#cT','#cW','#sk'].forEach(s=>ros.observe($(s)));
+const ros=new ResizeObserver(es=>{for(const e of es)e.target._draw&&e.target._draw()});['#cP','#cT','#cW','#sk','#cB'].forEach(s=>ros.observe($(s)));
 function renderDay(){if(!R)return;const di=dayIdx($('#day').value);if(!di.length)return;const g=c=>di.map(k=>R[c][k]);const xl=di.map(k=>String((new Date(R.t[k]+tzms()).getUTCHours()+23)%24));
   const d=$('#day').value.split('-');$('#dayT').textContent=`Operação do dia ${d[2]}/${d[1]}/${d[0]}`;const mk=+$('#hr').value;
   chart($('#cP'),[{y:g('Pdc'),c:'var(--el)',fill:1},{y:g('Ps'),c:'var(--h2)',w:2.5},{y:g('Paux'),c:'var(--aux)'},{y:g('Pb'),c:'var(--bat)',bar:1},{y:g('soc'),c:'var(--ink)',right:1,dash:1,w:1.5}],{xl,zero:1,r:1,ry:[0,100],ylab:'kW',mark:mk});
@@ -820,10 +856,10 @@ $('#oRun').addEventListener('click',async()=>{if(busy||!W)return;busy=true;const
     msg('OAT concluída',1)}catch(e){msg('Erro na OAT: '+e.message,0)}finally{busy=false}});
 
 /* ---------------- exportação ---------------- */
-function csv(){const H=['data_hora_local','G_horiz_Wm2','G_plano_Wm2','Ta_C',...(W.hasRH?['UR_pct']:[]),'Vw_ms','T_celula_C','T_nf_entrada_PVT_C','T_nf_saida_PVT_C','T_quente_saida_DCMD_C','T_frio_entrada_C','T_frio_saida_C','P_FV_kW','P_CC_kW','P_aux_kW','P_bomba_nf_kW','P_bomba_fria_kW','P_ventilador_kW','P_polimento_kW','P_PEM_pilha_kW','P_BESS_kW_desc+','SOC_pct','vertimento_kW','deficit_kW','Q_nanofluido_kW','Q_evap_kW','Q_cond_kW','permeado_L_h','reposicao_L_h','purga_L_h','TK_W_L','H2_kg_h','H2_acum_dia_kg','V_celula_V','j_A_cm2','situacao'];
+function csv(){const H=['data_hora_local','G_horiz_Wm2','G_plano_Wm2','Ta_C',...(W.hasRH?['UR_pct']:[]),'Vw_ms','T_celula_C','T_nf_entrada_PVT_C','T_nf_saida_PVT_C','T_quente_saida_DCMD_C','T_frio_entrada_C','T_frio_saida_C','P_FV_kW','P_CC_kW','P_aux_kW','P_bomba_nf_kW','P_bomba_fria_kW','P_ventilador_kW','P_polimento_kW','P_PEM_pilha_kW','P_BESS_kW_desc+','SOC_pct','DoD_pct','E_BESS_kWh','I_BESS_A_desc+','vertimento_kW','deficit_kW','Q_nanofluido_kW','Q_evap_kW','Q_cond_kW','permeado_L_h','reposicao_L_h','purga_L_h','TK_W_L','H2_kg_h','H2_acum_dia_kg','V_celula_V','j_A_cm2','situacao'];
   const f=(v,d=3)=>Number.isFinite(v)?v.toFixed(d).replace('.',','):'';const L=[H.join(';')];
   for(let k=0;k<R.t.length;k++){const d=new Date(R.t[k]+tzms()-3600e3);const ts=`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}:00`;
-    L.push([ts,f(R.G[k],1),f(R.Gp[k],1),f(R.Ta[k],2),...(W.hasRH?[f(R.RH[k],1)]:[]),f(R.Vw[k],2),f(R.Tc[k],2),f(R.Tin[k],2),f(R.Tout[k],2),f(R.Tho[k],2),f(R.Tci[k],2),f(R.Tco[k],2),f(R.Ppv[k]),f(R.Pdc[k]),f(R.Paux[k]),f(R.Ploop[k],4),f(R.Pcold[k],4),f(R.Pfan[k],4),f(R.Ppol[k],4),f(R.Ps[k]),f(R.Pb[k]),f(R.soc[k],2),f(R.curt[k]),f(R.unm[k]),f(R.Qu[k]),f(R.Qe[k]),f(R.Qc[k]),f(R.perm[k]),f(R.mk[k]),f(R.pg[k]),f(R.tw[k],1),f(R.h2[k],5),f(R.h2c[k],4),f(R.V[k],4),f(R.j[k],4),LIM[R.lim[k]]].join(';'))}
+    L.push([ts,f(R.G[k],1),f(R.Gp[k],1),f(R.Ta[k],2),...(W.hasRH?[f(R.RH[k],1)]:[]),f(R.Vw[k],2),f(R.Tc[k],2),f(R.Tin[k],2),f(R.Tout[k],2),f(R.Tho[k],2),f(R.Tci[k],2),f(R.Tco[k],2),f(R.Ppv[k]),f(R.Pdc[k]),f(R.Paux[k]),f(R.Ploop[k],4),f(R.Pcold[k],4),f(R.Pfan[k],4),f(R.Ppol[k],4),f(R.Ps[k]),f(R.Pb[k]),f(R.soc[k],2),f(100-R.soc[k],2),f(R.soc[k]/100*P.Eb,3),f(R.Pb[k]*1000/P.Vb,1),f(R.curt[k]),f(R.unm[k]),f(R.Qu[k]),f(R.Qe[k]),f(R.Qc[k]),f(R.perm[k]),f(R.mk[k]),f(R.pg[k]),f(R.tw[k],1),f(R.h2[k],5),f(R.h2c[k],4),f(R.V[k],4),f(R.j[k],4),LIM[R.lim[k]]].join(';'))}
   return'﻿'+L.join('\r\n')}
 function report(){const T=R.T,D=R.D,m=W.meta;const p=PD.map(d=>`- ${d.l}: ${P[d.id]===''?'(correlação)':P[d.id]} ${d.u||''}${d.p?' [prov.]':''}`).join('\n');
   return`SIMULADOR H2V PVT–DCMD–PEM — RELATÓRIO
@@ -840,7 +876,14 @@ RESULTADOS
 - BESS: carga ${nf(T.ch,0)} kWh, descarga ${nf(T.dis,0)} kWh
 - SEC do sistema PEM: ${nf(T.sec,2)} kWh/kg; pilha: ${nf(T.stack,2)} kWh/kg
 - Evaporação na DCMD: ${nf(T.Qe,0)} kWh; condução: ${nf(T.Qc,0)} kWh; eficiência térmica da DCMD: ${nf(T.Qe/(T.Qe+T.Qc)*100,1)} %
-
+${R.B&&R.B.E>0?`
+BESS (B-101)
+- Banco: ${nf(R.B.E,0)} kWh nominais, ${nf(P.Pbn,1)} kW (${nf(R.B.crate,2)} C), ${nf(P.Vb,0)} V; DoD máx. ${nf(P.dod,0)} % (SOC ${nf(R.B.smin,0)}–${nf(P.socMax,0)} %); capacidade útil ${nf(R.B.useful,1)} kWh
+- Energia carregada ${nf(R.B.ch,0)} kWh (pico ${nf(R.B.pc,2)} kW); entregue ${nf(R.B.dis,0)} kWh (pico ${nf(R.B.pd,2)} kW); perdas ${nf(R.B.loss,0)} kWh
+- SOC mín./médio/máx.: ${nf(R.B.lo,1)} / ${nf(R.B.avg,1)} / ${nf(R.B.hi,1)} %; DoD máximo atingido ${nf(100-R.B.lo,1)} %
+- Ciclos equivalentes ${nf(R.B.cyc,1)} (${nf(R.B.cpy,0)} por ano); vida estimada ${Number.isFinite(R.B.life)?nf(R.B.life,1)+' anos':'–'} para ${nf(P.life,0)} ciclos
+- Autonomia noturna ${nf(R.B.auton,1)} h (carga ${nf(R.B.night,2)} kW)
+`:''}
 DERIVADOS
 - ${nf(D.kWp,2)} kWp; Rs calibrada ${nf(D.pv.Rs,4)} Ω; h_nf ${nf(D.h,0)} W/m²K (Re ${nf(D.Re,0)}); UA ${nf(D.UA,2)} W/K por módulo
 - k_nf ${nf(D.pr.k,4)} W/mK; ρ_nf ${nf(D.pr.rho,1)} kg/m³; cp_nf ${nf(D.pr.cp,0)} J/kgK
