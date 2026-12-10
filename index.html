@@ -83,6 +83,10 @@ button.pri:hover{background:color-mix(in srgb,var(--ink) 85%,var(--bg))}
 .tor .t i{position:absolute;top:2px;height:14px}
 .tor .n{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:12.5px}
 .note{font-size:13px;color:var(--mut)}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.p3{height:380px;border:1px solid var(--rule);border-radius:6px;position:relative}
+.p3 .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:13px}
+@media(max-width:1100px){.g3{grid-template-columns:minmax(0,1fr)}}
 .warn{color:var(--heat)}
 .prog{height:4px;background:var(--rule);border-radius:2px;overflow:hidden;width:180px}
 .prog i{display:block;height:100%;width:0;background:var(--ink);transition:width .15s}
@@ -105,13 +109,20 @@ textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border:1px 
     <p class="sub">Modelo quasiestático horário do sistema integrado da tese: os coletores PVT resfriados por nanofluido acionam a destilação por membrana (DCMD), e a energia elétrica alimenta os auxiliares, o eletrolisador PEM e o BESS.</p>
   </div>
   <div class="dbar">
-    <div><span class="lbl">Dados meteorológicos INMET (.zip anual ou .csv)</span><input type="file" id="file" accept=".zip,.csv,.CSV" multiple></div>
+    <div><span class="lbl">Outra estação: arquivo INMET (.zip anual ou .csv)</span><input type="file" id="file" accept=".zip,.csv,.CSV" multiple></div>
     <button class="pri" id="run">Simular</button>
     <div><span class="lbl" id="pmsg">Pronto</span><div class="prog"><i id="pbar"></i></div></div>
   </div>
 </header>
 <div class="app">
 <aside>
+  <div id="stPick">
+    <label class="lbl" for="stSel">Estação meteorológica INMET (RN, PB e PE)</label>
+    <select id="stSel"><option value="exemplo">Série sintética de exemplo</option></select>
+    <div class="row" style="margin-top:6px">
+      <div style="flex:1"><label class="lbl" for="yrSel">Ano dos dados</label><select id="yrSel"></select></div>
+    </div>
+  </div>
   <div id="stbox" hidden>
     <span class="lbl">Estação (<span id="stn">0</span> no arquivo)</span>
     <input type="text" id="stq" placeholder="Filtrar por nome, UF ou código">
@@ -287,6 +298,18 @@ textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border:1px 
   <h2 id="skT">Balanço de energia do período</h2>
   <p class="note" id="skN">Do sol ao hidrogênio: fluxos em kWh acumulados no período simulado.</p>
   <div style="overflow-x:auto"><div class="fig" style="min-height:440px;min-width:720px"><svg id="sk"></svg></div></div>
+</section>
+
+<section id="s3d">
+  <h2>Superfícies de resposta 3D</h2>
+  <p class="note" id="n3d">Efeito combinado de irradiância, temperatura ambiente e vento sobre a resposta escolhida, como nas Figuras 5 a 7 da qualificação. Em cada painel, a terceira variável fica no ponto central do delineamento Box-Behnken (519,25 W/m², 29,56 °C, 4,91 m/s). Arraste para girar.</p>
+  <div class="row" style="margin:10px 0">
+    <div><label class="lbl" for="r3">Resposta</label><select id="r3"><option value="tc">Temperatura da célula (Y₁)</option><option value="eta">Eficiência elétrica (Y₂)</option><option value="p">Potência de saída (Y₃)</option></select></div>
+    <div><label class="lbl" for="m3">Modelo</label><select id="m3"><option value="rsm">RSM do estudo precedente (Tabelas 2–4)</option><option value="pv">Modelo físico: PV-101 sem resfriamento</option><option value="pvt">Modelo físico: PVT resfriado por nanofluido</option></select></div>
+    <div><label class="lbl" for="d3">Domínio</label><select id="d3"><option value="bbd">Faixa do experimento (Natal)</option><option value="wide">Faixa ampliada (0–1100 W/m², 20–40 °C, 0–10 m/s)</option></select></div>
+  </div>
+  <div class="g3"><div id="g3a" class="p3"></div><div id="g3b" class="p3"></div><div id="g3c" class="p3"></div></div>
+  <p class="note" id="f3d"></p>
 </section>
 
 <section>
@@ -526,6 +549,8 @@ function derived(P){const pv=buildPV(P),pem=buildPEM(P),md=buildMD(P);
   const fr=Re<2300?64/Math.max(Re,1):0.316*Re**-0.25,dpPVT=fr*(P.Lch/D)*pr.rho*u*u/2*1.5;
   return{pv,pem,md,h,Re,u,UA,pr,dpPVT,kWp:pv.stc*P.nMod/1000}}
 
+function pvtSolve(P,D,Gp,Ta,Tsk,hw,Tin,C){const A=P.Amod;let T=Tin+5,Pe=0;for(let it=0;it<10;it++){const K=T+273.15,S=Tsk+273.15,hr=P.eps*SIG*(K*K+S*S)*(K+S);Pe=D.pv.f(Gp,T);
+  const Tn=(P.tau*Gp*A-Pe+(hw+P.Ub)*A*Ta+hr*A*Tsk+C*Tin)/((hw+P.Ub+hr)*A+C);T+=0.8*(Tn-T)}return[T,Pe]}
 async function simulate(P,Wx,idx,prog){const n=idx.length,R={};for(const c of COLS)R[c]=new Float32Array(n);R.t=new Float64Array(n);
   const D=derived(P),A=P.Amod,Nm=P.nMod,mMod=P.mMod,mTot=mMod*Nm,ep=P.etaP/100;
   const E=P.Eb,etaC=P.etaC/100,etaD=P.etaD/100,kP=1/(P.etaIC/100)+(P.bop/100)/(P.etaInv/100),inv=P.etaInv/100;
@@ -537,8 +562,7 @@ async function simulate(P,Wx,idx,prog){const n=idx.length,R={};for(const c of CO
     const Gp=poa(G,Wx.t[i],lat,lon,P),Tsk=tSky(Ta,RH),hw=2.8+3.0*Vw;
     const on=Gp>=P.Gon&&mTot>0;let Tc=Ta,Pm=0,Qu=0,Tin=Ta,Tout=Ta,Tho=Ta,Tco=Ta,J=0,Qe=0,Qc=0,mk=0,pg=0,cpn=4000,rho=1000;
     const coolT=(P.cool==='evap'&&Number.isFinite(RH))?wetBulb(Ta,RH):Ta;const Tci=coolT+P.app;
-    const pvt=(Tin,C)=>{let T=Tin+5;let Pe=0;for(let it=0;it<10;it++){const K=T+273.15,S=Tsk+273.15,hr=P.eps*SIG*(K*K+S*S)*(K+S);Pe=D.pv.f(Gp,T);
-        const Tn=(P.tau*Gp*A-Pe+(hw+P.Ub)*A*Ta+hr*A*Tsk+C*Tin)/((hw+P.Ub+hr)*A+C);T+=0.8*(Tn-T)}return[T,Pe]};
+    const pvt=(Tin,C)=>pvtSolve(P,D,Gp,Ta,Tsk,hw,Tin,C);
     if(on){let Ti=Number.isFinite(TinPrev)?TinPrev:Ta+2;let r;
       for(let it=0;it<14;it++){const pr=nfProps(Ti+5,Sl,P);cpn=pr.cp;rho=pr.rho;const C=mMod*cpn*(1-Math.exp(-D.UA/(mMod*cpn)));
         const [T,Pe]=pvt(Ti,C);Tc=T;Pm=Pe;Qu=C*(T-Ti);Tout=Ti+Qu/(mMod*cpn);
@@ -631,7 +655,7 @@ $('#file').addEventListener('change',e=>{if(e.target.files.length)onFiles([...e.
 /* ---------------- período ---------------- */
 const tzms=()=>P.tz*3600e3;
 const lday=ms=>{const d=new Date(ms+tzms()-1);return`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`};
-function setRange(reset){const a=lday(W.t[0]+3600e3),b=lday(W.t[W.t.length-1]);for(const id of['#d0','#d1','#day']){$(id).min=a;$(id).max=b}
+function setRange(reset){const a=lday(Math.max(W.t[0]+3600e3,W.t[0]-tzms()+3600e3)),b=lday(W.t[W.t.length-1]);for(const id of['#d0','#d1','#day']){$(id).min=a;$(id).max=b}
   if(reset||!$('#d0').value){$('#d0').value=a;$('#d1').value=b}renderMeta()}
 function renderMeta(){const m=W.meta;$('#meta').innerHTML=`<div><span>Estação</span><b>${esc(m.name||'–')}${m.uf?' / '+esc(m.uf):''}</b></div><div><span>Código</span><b>${esc(m.code||curSt||'–')}</b></div><div><span>Lat / lon</span><b>${nf(m.lat,3)} / ${nf(m.lon,3)}</b></div><div><span>Registros</span><b>${W.t.length.toLocaleString('pt-BR')} h</b></div><p class="note" style="margin:4px 0 0">${esc(m.q||'')}</p>`}
 function indices(sample){const a=$('#d0').value,b=$('#d1').value,o=[];for(let i=0;i<W.t.length;i++){const d=lday(W.t[i]);if(d<a||d>b)continue;if(sample){const dd=+d.slice(8);if(dd<10||dd>16)continue}o.push(i)}return o}
@@ -646,7 +670,7 @@ async function run(){if(busy){schedule();return}busy=true;try{const idx=indices(
   msg(`${idx.length.toLocaleString('pt-BR')} h simuladas em ${nf((performance.now()-t0)/1000,1)} s`,1);
   renderDerived();renderKPI();const want=$('#day').value;const days=[...new Set(Array.from(R.t,lday))];R.days=days;
   if(!days.includes(want))$('#day').value=days[Math.floor(days.length*0.78)];
-  renderDay();renderMonths();renderSankey()}catch(e){msg('Erro: '+e.message,0);console.error(e)}finally{busy=false}}
+  renderDay();renderMonths();renderSankey();if(seen3d&&$('#m3').value!=='rsm')render3D()}catch(e){msg('Erro: '+e.message,0);console.error(e)}finally{busy=false}}
 $('#run').addEventListener('click',run);
 $('#d0').addEventListener('change',schedule);$('#d1').addEventListener('change',schedule);
 
@@ -811,8 +835,65 @@ $('#cpP').addEventListener('click',()=>cp(JSON.stringify(P,null,1)));
 $('#apP').addEventListener('click',()=>{try{const o=JSON.parse($('#pin').value);for(const k in o)if(k in P)P[k]=o[k];saveP();renderParams();run()}catch(e){msg('JSON inválido',0)}});
 $('#reset').addEventListener('click',()=>{P=defP();saveP();renderParams();run()});
 
+/* ---------------- estações INMET (RN, PB, PE) ---------------- */
+let ST=null;const UFN={RN:'Rio Grande do Norte',PB:'Paraíba',PE:'Pernambuco'};
+const SAMPLE_NOTE=$('#sampleNote').innerHTML;
+async function loadIndex(){try{const r=await fetch('data/estacoes.json',{cache:'no-cache'});if(!r.ok)return false;ST=await r.json();
+  $('#stSel').innerHTML='<option value="exemplo">Série sintética de exemplo</option>'+['RN','PB','PE'].map(uf=>`<optgroup label="${UFN[uf]}">${ST.filter(s=>s.uf===uf).sort((a,b)=>a.name.localeCompare(b.name)).map(s=>`<option value="${esc(s.code)}">${esc(s.name)} (${esc(s.code)})</option>`).join('')}</optgroup>`).join('');return true}catch(e){return false}}
+function fillYears(code){const s=ST?.find(x=>x.code===code);const sel=$('#yrSel');
+  if(!s){sel.innerHTML='<option value="">2025 (sintético)</option>';sel.disabled=true;return}
+  const ys=Object.keys(s.years).sort();sel.disabled=false;
+  sel.innerHTML=ys.slice().reverse().map(y=>`<option value="${y}">${y}${s.years[y].partial?' (parcial)':''} · cobertura ${nf(s.years[y].cov,0)} %</option>`).join('')+(ys.length>1?`<option value="all">Todos (${ys[0]}–${ys[ys.length-1]})</option>`:'');
+  const full=ys.filter(y=>!s.years[y].partial),pool=full.length?full:ys;sel.value=pool.reduce((b,y)=>s.years[y].cov>s.years[b].cov?y:b,pool[pool.length-1])}
+async function loadStation(code,yr){const s=ST.find(x=>x.code===code);if(!s)throw new Error('estação desconhecida');const ys=yr==='all'?Object.keys(s.years).sort():[yr];
+  msg('Baixando dados da estação '+s.name+'…',0.05);const parts=[];
+  for(const y of ys){const r=await fetch(`data/${encodeURIComponent(code)}_${y}.csv`);if(!r.ok)throw new Error('dados de '+y+' indisponíveis');parts.push(parseINMET(await r.text()))}
+  W=buildW(parts);curSt=code;renderStations();
+  $('#sampleNote').textContent=`Dados reais: INMET, estação automática ${s.name}/${s.uf} (${s.code}), ${yr==='all'?ys.join(', '):yr}. Fonte: portal.inmet.gov.br, dados históricos.`;
+  setRange(true);run()}
+$('#stSel').addEventListener('change',async e=>{const v=e.target.value;try{if(v==='exemplo'){W=sampleData();fillYears('');$('#sampleNote').innerHTML=SAMPLE_NOTE;setRange(true);run();return}
+  fillYears(v);await loadStation(v,$('#yrSel').value)}catch(err){msg('Erro: '+err.message,0)}});
+$('#yrSel').addEventListener('change',async()=>{const v=$('#stSel').value;if(v&&v!=='exemplo')try{await loadStation(v,$('#yrSel').value)}catch(err){msg('Erro: '+err.message,0)}});
+
+/* ---------------- superfícies 3D ---------------- */
+const RSM={tc:[669.438,-0.0683823,-41.9356,4.25297,0.0030703,-0.0000617291,-0.18544,0.0000114501,0.691469,0.0763234],
+  eta:[-0.462206,0.000168376,0.0477638,-0.0372435,-0.00000661699,0.00000246812,0.00120935,-1.57805e-8,-0.000845387,0.00000774369],
+  p:[-724.408,0.550905,51.8748,-38.7587,-0.00782572,0.00559466,1.25505,-0.0000678638,-0.911012,-0.260607]};
+const rsmF=(c,a,b,d)=>c[0]+c[1]*a+c[2]*b+c[3]*d+c[4]*a*b+c[5]*a*d+c[6]*b*d+c[7]*a*a+c[8]*b*b+c[9]*d*d;
+const CEN=[519.25,29.56,4.91],DOM={bbd:[[65.91,972.58],[28.01,31.12],[3.46,6.36]],wide:[[50,1100],[20,40],[0,10]]};
+const VN=['G (W/m²)','Tₐ (°C)','V_w (m/s)'],VL=['Irradiância','Temperatura ambiente','Vento'];
+const RN3={tc:['T célula (°C)',v=>v],eta:['η elétrica (%)',v=>v*100],p:['Potência (W)',v=>v]};
+let plotlyP=null,seen3d=false;
+function loadPlotly(){if(window.Plotly)return Promise.resolve();if(!plotlyP)plotlyP=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.plot.ly/plotly-gl3d-2.35.2.min.js';s.onload=ok;s.onerror=()=>{plotlyP=null;no(new Error('x'))};document.head.appendChild(s)});return plotlyP}
+function dTin(){if(!R)return 8;let s=0,n=0;for(let k=0;k<R.t.length;k++)if(R.on[k]){s+=R.Tin[k]-R.Ta[k];n++}return n?s/n:8}
+function model3(resp,mode,x,ctx){if(mode==='rsm')return rsmF(RSM[resp],x[0],x[1],x[2]);
+  const G=x[0],Ta=x[1],Vw=x[2],Tsk=tSky(Ta,NaN),hw=2.8+3*Vw;let C=0,Tin=Ta;if(mode==='pvt'){C=ctx.C;Tin=Ta+ctx.dT}
+  const [T,Pe]=pvtSolve(P,ctx.D,G,Ta,Tsk,hw,Tin,C);return resp==='tc'?T:resp==='p'?Pe:(G>0?Pe/(G*P.Amod):NaN)}
+async function render3D(){const resp=$('#r3').value,mode=$('#m3').value,dom=DOM[$('#d3').value];
+  ['g3a','g3b','g3c'].forEach(id=>{if(!window.Plotly)$('#'+id).innerHTML='<div class="ph">Carregando gráfico 3D…</div>'});
+  try{await loadPlotly()}catch(e){$('#f3d').textContent='Não foi possível carregar a biblioteca de gráficos 3D (Plotly). Verifique a conexão com a internet.';return}
+  const D=R?.D||derived(P),pr=nfProps(40,P.Sloop,P),ctx={D,C:P.mMod*pr.cp*(1-Math.exp(-D.UA/(P.mMod*pr.cp))),dT:dTin()};
+  const ink=getComputedStyle(document.body).color,mut=getComputedStyle($('.note')).color;
+  const cs={tc:[[0,'#fde2c8'],[0.5,'#e8743b'],[1,'#8c1c13']],eta:[[0,'#dcebf7'],[0.5,'#5b9bd5'],[1,'#0b3d6b']],p:[[0,'#fff1c2'],[0.5,'#e0a526'],[1,'#7a4b00']]}[resp];
+  const N=25,lt=['(a)','(b)','(c)'];
+  [[0,1],[0,2],[1,2]].forEach(([i,j],n)=>{const xs=[],ys=[],z=[];for(let a=0;a<N;a++)xs.push(dom[i][0]+(dom[i][1]-dom[i][0])*a/(N-1));for(let b=0;b<N;b++)ys.push(dom[j][0]+(dom[j][1]-dom[j][0])*b/(N-1));
+    for(let b=0;b<N;b++){const row=[];for(let a=0;a<N;a++){const x=CEN.slice();x[i]=xs[a];x[j]=ys[b];row.push(RN3[resp][1](model3(resp,mode,x,ctx)))}z.push(row)}
+    const ax=t=>({title:{text:t,font:{size:12}},color:mut,gridcolor:'rgba(128,128,128,.28)',zerolinecolor:'rgba(128,128,128,.4)',showbackground:false});
+    const el=$('#g3'+'abc'[n]);if(!el._fullLayout)el.innerHTML='';
+    Plotly.react(el,[{type:'surface',x:xs,y:ys,z,colorscale:cs,showscale:false,contours:{z:{show:true,usecolormap:true,project:{z:true}}},
+      hovertemplate:`${VN[i]}: %{x:.2f}<br>${VN[j]}: %{y:.2f}<br>${RN3[resp][0]}: %{z:.3f}<extra></extra>`}],
+      {title:{text:`${lt[n]} ${VL[i]} × ${VL[j]}`,font:{size:14,color:ink}},margin:{l:0,r:0,t:34,b:0},paper_bgcolor:'rgba(0,0,0,0)',font:{family:'IBM Plex Sans, sans-serif',color:ink,size:11},
+        scene:{xaxis:ax(VN[i]),yaxis:ax(VN[j]),zaxis:ax(RN3[resp][0]),camera:{eye:{x:1.55,y:-1.55,z:0.95}},aspectmode:'cube'}},
+      {displaylogo:false,responsive:true,toImageButtonOptions:{format:'png',scale:3,filename:`superficie_${resp}_${mode}_${'abc'[n]}`}})});
+  $('#f3d').textContent=mode==='rsm'?`Polinômios de 2ª ordem ajustados por mínimos quadrados aos dados experimentais das Tabelas 2–4 (R² = 0,971 para Y₁, 0,958 para Y₂ e 0,999 para Y₃). A potência é a do módulo usado no experimento de Natal.${$('#d3').value==='wide'?' Na faixa ampliada, o polinômio é extrapolação e perde o significado físico.':''}`
+    :`Modelo de um diodo com balanço térmico do PV-101, usando os parâmetros atuais do painel lateral (módulo de ${nf(P.Pmp,0)} W).${mode==='pvt'?` Resfriamento com ṁ = ${nf(P.mMod,3)} kg/s por módulo, ${esc(P.np==='none'?'fluido base':P.np)} φ = ${nf(P.phi,1)} %, e T_nf,entrada = Tₐ + ${nf(ctx.dT,1)} °C (média da simulação).`:' Sem circulação de fluido: só convecção e radiação.'}`}
+['#r3','#m3','#d3'].forEach(s=>$(s).addEventListener('change',()=>{seen3d=true;render3D()}));
+const io3=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&!seen3d){seen3d=true;render3D()}},{rootMargin:'300px'});io3.observe($('#s3d'));
+
 /* ---------------- início ---------------- */
-loadP();renderParams();W=sampleData();setRange(true);$('#day').value='2025-10-15';run();
+loadP();renderParams();
+(async()=>{if(await loadIndex()&&ST.some(s=>s.code==='A304')){$('#stSel').value='A304';fillYears('A304');try{await loadStation('A304',$('#yrSel').value);return}catch(e){msg('Erro: '+e.message,0)}}
+  W=sampleData();fillYears('');setRange(true);$('#day').value='2025-10-15';run()})();
 }
 </script>
 </body>
