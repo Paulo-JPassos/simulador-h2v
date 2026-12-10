@@ -458,14 +458,16 @@ const PD=[
 ['pem','minL','Carga mínima','% nom.',10,1,1,'PEM: 5–10 %'],
 ['pem','bop','BoP do PEM (bombas, arrefecimento)','% da pilha',6,0.5,1,'Estimativa'],
 ['pem','wLoss','Água além da estequiometria','%',10,1,1,'9 kg/kg estequiométrico (seção 2.2)'],
-['bes','Eb','Capacidade','kWh',20,1],
-['bes','socMin','SOC mínimo','%',20,1,1,'Li-íon'],
-['bes','socMax','SOC máximo','%',95,1,1,'Li-íon'],
+['bes','Eb','Capacidade nominal (energia)','kWh',20,1],
+['bes','Pbn','Potência nominal de carga/descarga','kW',10,0.5,1,'Inversor/BMS; 0,5C para LiFePO₄'],
+['bes','dod','Profundidade de descarga máxima (DoD)','%',80,1,1,'LiFePO₄: 80–90 %'],
+['bes','socMax','SOC máximo','%',95,1,1,'LiFePO₄'],
 ['bes','soc0','SOC inicial','%',50,1],
 ['bes','socRes','SOC mínimo para manter o PEM','%',40,1],
-['bes','etaC','Eficiência de carga','%',95,0.5,1,'Li-íon'],
-['bes','etaD','Eficiência de descarga','%',95,0.5,1,'Li-íon'],
-['bes','cR','Taxa máxima','C',0.5,0.1,1,'Li-íon'],
+['bes','Vb','Tensão nominal do banco','V',48,1,1,'Banco de 48 V (16S LiFePO₄)'],
+['bes','etaC','Eficiência de carga','%',95,0.5,1,'LiFePO₄'],
+['bes','etaD','Eficiência de descarga','%',95,0.5,1,'LiFePO₄'],
+['bes','life','Vida útil em ciclos (no DoD máximo)','ciclos',6000,100,1,'LiFePO₄, ficha típica'],
 ['bes','night','Manter o PEM em carga mínima com o BESS fora do sol','',1],
 ['el','etaM','MPPT + CC-CC do arranjo (CC-01)','%',98,0.5,1,'Fabricantes'],
 ['el','etaIC','CC-CC do PEM (IC-01)','%',97,0.5,1,'Fabricantes'],
@@ -601,14 +603,14 @@ async function simulate(P,Wx,idx,prog){const n=idx.length,R={};for(const c of CO
     const auxAC=Ploop+Pcold+Pfan+Ppol+P.Pctrl/1000,auxDC=auxAC/inv;
     const wPerKg=8.936*(1+P.wLoss/100),h2w=tw/wPerKg,Pw=D.pem.pOfJ(D.pem.jOfH(h2w));
     const PsMax=Math.min(D.pem.Pnom,Pw),PsMin=P.minL/100*D.pem.Pnom;
-    const chMax=E>0?Math.max(0,Math.min(P.cR*E,(P.socMax/100-soc)*E/etaC)):0;
-    const dMax=lim=>E>0?Math.max(0,Math.min(P.cR*E,(soc-lim/100)*E*etaD)):0;
+    const chMax=E>0?Math.max(0,Math.min(P.Pbn,(P.socMax/100-soc)*E/etaC)):0;
+    const dMax=lim=>E>0?Math.max(0,Math.min(P.Pbn,(soc-lim/100)*E*etaD)):0;
     let sur=Pdc-auxDC,Ps=0,dis=0,ch=0,curt=0,unm=0;
     if(sur>=0){Ps=Math.min(PsMax,sur/kP);
       if(Ps<PsMin){if(P.night&&PsMax>=PsMin&&PsMin>0){const need=PsMin*kP-sur;if(dMax(P.socRes)>=need){dis=need;Ps=PsMin}else Ps=0}else Ps=0}
       if(!dis){const rem=sur-Ps*kP;ch=Math.min(rem,chMax);curt=rem-ch}}
-    else{const need=-sur;dis=Math.min(need,dMax(P.socMin));unm=need-dis;
-      if(unm<1e-9&&P.night&&PsMax>=PsMin&&PsMin>0){const av=Math.min(dMax(P.socRes),P.cR*E-dis);if(av>=PsMin*kP){Ps=PsMin;dis+=PsMin*kP}}}
+    else{const need=-sur;dis=Math.min(need,dMax(100-P.dod));unm=need-dis;
+      if(unm<1e-9&&P.night&&PsMax>=PsMin&&PsMin>0){const av=Math.min(dMax(P.socRes),P.Pbn-dis);if(av>=PsMin*kP){Ps=PsMin;dis+=PsMin*kP}}}
     if(E>0)soc+=(ch*etaC-dis/etaD)/E;
     const j=D.pem.jOfP(Ps),h2=Ps>0?D.pem.h2(j):0;tw=Math.max(0,tw-h2*wPerKg);const dy=lday(Wx.t[i]);if(dy!==curDay){curDay=dy;h2c=0}h2c+=h2;
     const lim=Ps<=0?0:(Pw<D.pem.Pnom&&Ps>=Pw-1e-6)?2:(Ps>=D.pem.Pnom-1e-6)?3:dis>0&&sur>=0?4:dis>0?5:1;
@@ -728,7 +730,7 @@ function renderPFD(){if(!R)return;const di=dayIdx($('#day').value);if(!di.length
   $('#sun').style.opacity=Math.max(.15,Math.min(1,R.Gp[k]/900));
   $('#tPV').textContent=`T célula ${nf(R.Tc[k],1)} °C · η ${nf(R.eta[k]*100,1)} %`;
   $('#tPV2').textContent=`${nf(R.Ppv[k],2)} kW elétricos · ${nf(R.Qu[k],2)} kW ao nanofluido`;
-  $('#tB').textContent=`SOC ${nf(R.soc[k],0)} %`;$('#tB2').textContent=R.Pb[k]>0.001?`descarga ${nf(R.Pb[k],2)} kW`:R.Pb[k]<-0.001?`carga ${nf(-R.Pb[k],2)} kW`:'em repouso';
+  $("#tB").textContent=`SOC ${nf(R.soc[k],0)} % · DoD ${nf(100-R.soc[k],0)} % · ${nf(R.soc[k]/100*P.Eb,1)} de ${nf(P.Eb,0)} kWh`;$('#tB2').textContent=R.Pb[k]>0.001?`descarga ${nf(R.Pb[k],2)} kW · ${nf(R.Pb[k]*1000/P.Vb,0)} A`:R.Pb[k]<-0.001?`carga ${nf(-R.Pb[k],2)} kW · ${nf(-R.Pb[k]*1000/P.Vb,0)} A`:'em repouso';
   $('#soc').setAttribute('width',68*Math.max(0,Math.min(1,R.soc[k]/100)));
   $('#tAux').textContent=`auxiliares ${nf(R.Paux[k],2)} kW`;
   $('#tE').textContent=R.Ps[k]>0?`${nf(R.Ps[k],2)} kW · ${nf(R.V[k],3)} V · ${nf(R.j[k],2)} A/cm²`:'parado';
