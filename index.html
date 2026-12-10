@@ -83,6 +83,15 @@ button.pri:hover{background:color-mix(in srgb,var(--ink) 85%,var(--bg))}
 .tor .t i{position:absolute;top:2px;height:14px}
 .tor .n{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:12.5px}
 .note{font-size:13px;color:var(--mut)}
+.obs{margin-top:14px;border:1px solid color-mix(in srgb,var(--el) 55%,var(--rule));border-radius:6px;padding:4px 14px;background:color-mix(in srgb,var(--el) 6%,var(--bg))}
+.obs>summary{cursor:pointer;font-weight:600;padding:8px 0;list-style:none}
+.obs>summary::-webkit-details-marker{display:none}
+.obs .flag{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--el);color:var(--bg);font-size:13px;margin-right:8px}
+.obs ol{padding-left:20px}.obs li{margin:6px 0}
+.ct{border-collapse:collapse;font-size:13px;margin:8px 0;min-width:640px}
+.ct th,.ct td{border-bottom:1px solid var(--rule);padding:4px 8px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ct th:first-child,.ct td:first-child{text-align:left}
+.ct td.d{background:color-mix(in srgb,var(--el) 22%,var(--bg));font-weight:600}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .p3{height:380px;border:1px solid var(--rule);border-radius:6px;position:relative}
 .p3 .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:13px}
@@ -310,6 +319,21 @@ textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border:1px 
   </div>
   <div class="g3"><div id="g3a" class="p3"></div><div id="g3b" class="p3"></div><div id="g3c" class="p3"></div></div>
   <p class="note" id="f3d"></p>
+  <details class="obs">
+    <summary><span class="flag">!</span> Observações para confirmar (equações 4.1 a 4.3)</summary>
+    <p>As superfícies RSM usam os coeficientes <b>recalculados</b> por mínimos quadrados a partir dos dados experimentais das Tabelas 2 a 4. Os itens abaixo divergem do texto da qualificação e precisam ser conferidos com o manuscrito submetido (Santos et al., 2026) antes da versão final.</p>
+    <ol>
+      <li><b>Eq. 4.1 (T<sub>célula</sub>):</b> os coeficientes recalculados coincidem com os publicados. Porém, a coluna “T<sub>cell</sub> pred” da Tabela 2 difere dos valores dados pela própria equação em até 5,0 °C. <i>Confirmar qual modelo gerou a coluna predita.</i></li>
+      <li><b>Eq. 4.2 (η):</b> o coeficiente de X₁X₂ está publicado como 1,209×10⁻³, mas o ajuste dá <b>−6,617×10⁻⁶</b>. Com o valor publicado, a equação retorna η ≈ 37 no ponto central, em vez de 0,19. O valor 1,209×10⁻³ coincide com o termo X₂X₃, o que sugere um erro de digitação. Os demais coeficientes conferem.</li>
+      <li><b>Eq. 4.3 (P<sub>out</sub>):</b> os coeficientes recalculados diferem dos publicados em todos os termos (tabela abaixo), embora a diferença nas predições seja pequena (≤ 1 W em relação à coluna predita). Hipótese: o ponto 1, marcado com asterisco (22,122*), foi tratado de outra forma no ajuste original. <i>Confirmar o tratamento desse ponto.</i></li>
+      <li><b>R² recalculados:</b> 0,971 (Y₁; texto: 0,9719), 0,958 (Y₂) e 0,999 (Y₃).</li>
+    </ol>
+    <div class="scroll"><table class="ct">
+      <thead><tr><th>Termo</th><th>Y₁ publicado</th><th>Y₁ adotado</th><th>Y₂ publicado</th><th>Y₂ adotado</th><th>Y₃ publicado</th><th>Y₃ adotado</th></tr></thead>
+      <tbody id="ctb"></tbody>
+    </table></div>
+    <p class="note">Destaque: coeficientes cuja diferença relativa passa de 1 %.</p>
+  </details>
 </section>
 
 <section>
@@ -859,6 +883,13 @@ $('#yrSel').addEventListener('change',async()=>{const v=$('#stSel').value;if(v&&
 const RSM={tc:[669.438,-0.0683823,-41.9356,4.25297,0.0030703,-0.0000617291,-0.18544,0.0000114501,0.691469,0.0763234],
   eta:[-0.462206,0.000168376,0.0477638,-0.0372435,-0.00000661699,0.00000246812,0.00120935,-1.57805e-8,-0.000845387,0.00000774369],
   p:[-724.408,0.550905,51.8748,-38.7587,-0.00782572,0.00559466,1.25505,-0.0000678638,-0.911012,-0.260607]};
+const RSM_PUB={tc:[669.438,-0.0684,-41.936,4.253,3.071e-3,-6.173e-5,-0.1854,1.145e-5,0.6915,0.0763],
+  eta:[-0.4623,1.684e-4,0.0478,-0.0372,1.209e-3,2.468e-6,1.215e-3,-1.578e-8,-8.453e-4,7.743e-6],
+  p:[-709.55,0.587,50.292,-35.823,-7.142e-3,5.826e-3,1.174,-6.087e-5,-0.8769,-0.2862]};
+(()=>{const T=['β₀','X₁','X₂','X₃','X₁X₂','X₁X₃','X₂X₃','X₁²','X₂²','X₃²'];
+  const f=v=>{const a=Math.abs(v);if(a!==0&&(a<1e-3||a>=1e4)){const [m,e]=v.toExponential(3).split('e');return`${m.replace('.',',')}×10<sup>${+e}</sup>`}return v.toLocaleString('pt-BR',{maximumSignificantDigits:5})};
+  $('#ctb').innerHTML=T.map((t,i)=>`<tr><td>${t}</td>${['tc','eta','p'].map(k=>{const a=RSM_PUB[k][i],b=RSM[k][i],d=Math.abs(a-b)/Math.max(Math.abs(b),1e-30)>0.01;
+    return`<td>${f(a)}</td><td class="${d?'d':''}">${f(b)}</td>`}).join('')}</tr>`).join('')})();
 const rsmF=(c,a,b,d)=>c[0]+c[1]*a+c[2]*b+c[3]*d+c[4]*a*b+c[5]*a*d+c[6]*b*d+c[7]*a*a+c[8]*b*b+c[9]*d*d;
 const CEN=[519.25,29.56,4.91],DOM={bbd:[[65.91,972.58],[28.01,31.12],[3.46,6.36]],wide:[[50,1100],[20,40],[0,10]]};
 const VN=['G (W/m²)','Tₐ (°C)','V_w (m/s)'],VL=['Irradiância','Temperatura ambiente','Vento'];
