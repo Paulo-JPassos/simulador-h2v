@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador H2V PVT–DCMD–PEM</title>
+<meta name="claude:search" content="Simulador horário de uma planta de hidrogênio verde: coletores fotovoltaico-térmicos resfriados por nanofluido alimentam uma destilação por membrana e um eletrolisador PEM, com baterias e cargas auxiliares. Lê arquivos de estações meteorológicas do INMET, mostra um fluxograma de processo animado, diagrama de Sankey do balanço de energia, gráficos diários e mensais e análise de sensibilidade um-fator-por-vez.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a thesis instrument, precise and calm
+   IDEA a process flow sheet (P&ID) from a chemical-engineering plate, equipment tagged as in the thesis
+   PICTURE the live flow sheet of PV-101 → MS-101 → EL-101 with values on every stream, scrubbed hour by hour
+   COLOUR white plate, ink, carmine for heat, prussian for water, ochre for electricity, teal for hydrogen
+   TYPE Literata for titles and figures, IBM Plex Sans for controls
+   LAYOUT parameter column left, results right (flow sheet, KPIs, charts, Sankey, OAT); stacked on phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaee);--mut:light-dark(#5b6270,#9aa3b2);--rule:light-dark(#dfe2e7,#2a3039);--pan:light-dark(#f6f7f9,#161b22);
+--heat:light-dark(#c1121f,#ff5d67);--heat2:light-dark(#e8838a,#a8434a);--wat:light-dark(#0b4f8a,#5fa8ec);--el:light-dark(#b97f00,#f2b632);--h2:light-dark(#0b8f87,#3fd1c4);--aux:light-dark(#5a6b7d,#8fa0b3);--bat:light-dark(#3d5a80,#7fa3d1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(26px,3.4vw,40px);text-wrap:balance}
+h2{font-size:24px;margin-bottom:6px}
+p{margin:.3em 0}
+a{color:var(--wat)}
+.top{padding:18px max(2.5vw,16px) 12px;border-bottom:3px solid var(--ink);display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-end;justify-content:space-between}
+.top .sub{color:var(--mut);max-width:62ch;margin-top:6px}
+.dbar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.app{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr)}
+aside{border-right:1px solid var(--rule);background:var(--pan);padding:12px 14px 40px;max-height:calc(100svh - 0px);overflow-y:auto;position:sticky;top:0;align-self:start}
+main{padding:0 max(2vw,16px) 60px}
+section{padding:22px 0;border-bottom:1px solid var(--rule)}
+details.g{border-bottom:1px solid var(--rule);padding:6px 0}
+details.g>summary{cursor:pointer;font-weight:600;padding:6px 0;list-style:none}
+details.g>summary::before{content:"+ ";color:var(--mut)}
+details.g[open]>summary::before{content:"– "}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px;align-items:center;margin:5px 0}
+.f label{font-size:13.5px;line-height:1.25}
+.f .u{color:var(--mut);font-size:12.5px;white-space:nowrap}
+.f .pv{font-size:11px;color:var(--heat);border:1px solid currentColor;border-radius:3px;padding:0 3px;margin-left:4px;white-space:nowrap;cursor:help}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input[type=number],input[type=text],input[type=date],select{width:100%;padding:6px 7px;border:1px solid var(--rule);border-radius:4px;background:var(--bg)}
+input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--wat);outline-offset:1px}
+button{min-height:40px;padding:6px 14px;border:1px solid var(--ink);background:var(--bg);border-radius:4px;cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg)}
+button:hover{background:color-mix(in srgb,var(--ink) 8%,var(--bg))}
+button.pri:hover{background:color-mix(in srgb,var(--ink) 85%,var(--bg))}
+.lbl{display:block;font-size:12.5px;color:var(--mut);margin-bottom:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;border-top:1px solid var(--rule);border-left:1px solid var(--rule);margin:14px 0}
+.kpi{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 10px}
+.kpi b{display:block;font:600 clamp(20px,2.2vw,28px)/1.1 Literata,Georgia,serif;white-space:nowrap}
+.kpi span{font-size:12.5px;color:var(--mut)}
+.pfdw{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--bg)}
+.pfdw svg{display:block;width:100%;min-width:860px;height:auto}
+.pfd text{font-family:"IBM Plex Sans",sans-serif;font-size:14px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.pfd .tag{font-weight:600;font-size:15px}
+.pfd .v{fill:var(--mut);font-size:13.5px}
+.eq{fill:var(--bg);stroke:var(--ink);stroke-width:1.6}
+.pipe{fill:none;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.flow{fill:none;stroke-dasharray:3 12;stroke-linecap:round;stroke-width:3;stroke:var(--bg);opacity:.9;animation:mv 1.2s linear infinite}
+.off .flow,.flow.off{animation-play-state:paused;opacity:0}
+@keyframes mv{to{stroke-dashoffset:-30}}
+@media (prefers-reduced-motion:reduce){.flow{animation:none}}
+.scrub{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:10px 0}
+.scrub input[type=range]{flex:1 1 220px;accent-color:var(--ink);height:32px}
+.now{font:600 18px Literata,Georgia,serif;white-space:nowrap}
+.chip{display:inline-block;padding:2px 8px;border-radius:12px;font-size:12.5px;border:1px solid var(--rule)}
+.fig{position:relative;min-height:240px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font-size:12.5px;fill:var(--mut)}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin:4px 0 2px}
+.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.bars .r{display:grid;grid-template-columns:3.2em minmax(0,1fr) 6em;gap:8px;align-items:center;font-size:13.5px;margin:3px 0}
+.bars .t{height:14px;background:var(--rule);border-radius:2px;overflow:hidden}
+.bars .t i{display:block;height:100%}
+.bars .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tor .r{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 9.5em;gap:10px;align-items:center;font-size:13.5px;margin:5px 0}
+.tor .t{position:relative;height:18px;background:linear-gradient(var(--rule),var(--rule)) center/1px 100% no-repeat}
+.tor .t i{position:absolute;top:2px;height:14px}
+.tor .n{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:12.5px}
+.note{font-size:13px;color:var(--mut)}
+.warn{color:var(--heat)}
+.prog{height:4px;background:var(--rule);border-radius:2px;overflow:hidden;width:180px}
+.prog i{display:block;height:100%;width:0;background:var(--ink);transition:width .15s}
+.derv{font-size:13px;background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:8px 10px;margin:8px 0}
+.derv div{display:flex;justify-content:space-between;gap:8px}
+.derv b{font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);padding:6px}
+.st{max-height:220px;overflow:auto;border:1px solid var(--rule);border-radius:4px}
+.st button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--rule);border-radius:0;min-height:36px;font-size:14px}
+.st button.on{background:var(--ink);color:var(--bg)}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--rule)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.tor .r{grid-template-columns:minmax(0,1fr) 7.5em}.tor .t{grid-column:1/-1;order:3}.bars .r{grid-template-columns:3em minmax(0,1fr) 5.2em}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Simulador de hidrogênio verde PVT–DCMD–PEM</h1>
+    <p class="sub">Modelo quasiestático horário do sistema integrado da tese: os coletores PVT resfriados por nanofluido acionam a destilação por membrana (DCMD), e a energia elétrica alimenta os auxiliares, o eletrolisador PEM e o BESS.</p>
+  </div>
+  <div class="dbar">
+    <div><span class="lbl">Dados meteorológicos INMET (.zip anual ou .csv)</span><input type="file" id="file" accept=".zip,.csv,.CSV" multiple></div>
+    <button class="pri" id="run">Simular</button>
+    <div><span class="lbl" id="pmsg">Pronto</span><div class="prog"><i id="pbar"></i></div></div>
+  </div>
+</header>
+<div class="app">
+<aside>
+  <div id="stbox" hidden>
+    <span class="lbl">Estação (<span id="stn">0</span> no arquivo)</span>
+    <input type="text" id="stq" placeholder="Filtrar por nome, UF ou código">
+    <div class="st" id="stl"></div>
+  </div>
+  <div class="derv" id="meta"></div>
+  <div class="row" style="margin:6px 0 10px">
+    <div style="flex:1"><span class="lbl">Início</span><input type="date" id="d0"></div>
+    <div style="flex:1"><span class="lbl">Fim</span><input type="date" id="d1"></div>
+  </div>
+  <div class="derv" id="derv"></div>
+  <div id="params"></div>
+  <div class="row" style="margin-top:12px">
+    <button id="reset">Restaurar padrões</button>
+    <button id="cpP">Copiar parâmetros</button>
+  </div>
+  <details class="g"><summary>Colar parâmetros (JSON)</summary><textarea id="pin" aria-label="JSON de parâmetros"></textarea><button id="apP">Aplicar</button></details>
+  <p class="note" style="margin-top:10px"><span class="pv" style="font-size:11px;color:var(--heat);border:1px solid;border-radius:3px;padding:0 3px">prov.</span> marca os valores provisórios da literatura, que serão substituídos pela ficha técnica do fabricante, pelo ANSYS Fluent (h do nanofluido) e pelo COMSOL (B<sub>m</sub>, h<sub>f</sub>, h<sub>p</sub>).</p>
+</aside>
+<main>
+<section>
+  <div class="kpis" id="kpis"></div>
+  <div class="scrub">
+    <button id="play" aria-label="Reproduzir">▶ Reproduzir</button>
+    <input type="date" id="day" aria-label="Dia">
+    <input type="range" id="hr" min="0" max="23" value="12" aria-label="Hora">
+    <span class="now" id="now">–</span>
+    <span class="chip" id="lim">–</span>
+  </div>
+  <div class="pfdw"><svg class="pfd" id="pfd" viewBox="0 0 1120 580" role="img" aria-label="Fluxograma do processo com valores da hora selecionada">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <pattern id="cells" width="13" height="12" patternUnits="userSpaceOnUse"><rect width="13" height="12" fill="#1d3557"/><path d="M0 .5H13M.5 0V12" stroke="#7aa0c8" stroke-width=".8"/></pattern>
+  </defs>
+  <!-- sun -->
+  <g id="sun"><circle cx="64" cy="58" r="24" fill="var(--el)"/><g stroke="var(--el)" stroke-width="3" stroke-linecap="round" id="rays"></g></g>
+  <text x="104" y="50" class="tag" id="tG">G = –</text>
+  <text x="104" y="72" class="v" id="tMet">–</text>
+  <!-- nanofluid loop pipes -->
+  <g id="gNF">
+    <path class="pipe" stroke="var(--heat)" id="pHot" d="M302 196 H322 V318 H372"/>
+    <path class="flow" d="M302 196 H322 V318 H372"/>
+    <path class="pipe" stroke="var(--heat2)" d="M572 318 H612"/>
+    <path class="flow" d="M572 318 H612"/>
+    <path class="pipe" stroke="var(--heat2)" d="M642 382 V470"/>
+    <path class="flow" d="M642 382 V470"/>
+    <path class="pipe" stroke="var(--heat2)" id="pRet" d="M642 494 V536 H22 V196 H40"/>
+    <path class="flow" d="M642 494 V536 H22 V196 H40"/>
+  </g>
+  <!-- cold loop -->
+  <g id="gCold">
+    <path class="pipe" stroke="var(--wat)" d="M372 398 H346 V470 H384"/>
+    <path class="flow" d="M372 398 H346 V470 H384"/>
+    <path class="pipe" stroke="var(--wat)" d="M506 470 H528"/>
+    <path class="pipe" stroke="var(--wat)" d="M552 470 H590 V398 H572"/>
+    <path class="flow" d="M506 470 H590 V398 H572"/>
+  </g>
+  <!-- permeate -->
+  <g id="gPerm">
+    <path class="pipe" stroke="var(--wat)" stroke-width="3" d="M590 430 H712"/>
+    <path class="flow" d="M590 430 H712"/>
+    <path class="pipe" stroke="var(--wat)" stroke-width="3" d="M782 430 H818"/>
+    <path class="flow" d="M782 430 H818"/>
+    <path class="pipe" stroke="var(--wat)" stroke-width="3" d="M872 330 V224"/>
+    <path class="flow" d="M872 330 V224"/>
+  </g>
+  <!-- PV-101 panels -->
+  <g id="pv"></g>
+  <rect x="38" y="190" width="266" height="12" rx="3" fill="var(--heat)" opacity=".85"/>
+  <text x="38" y="226" class="tag">PV-101 · arranjo PVT</text>
+  <text x="38" y="246" class="v" id="tPV">–</text>
+  <text x="38" y="266" class="v" id="tPV2">–</text>
+  <!-- electrical -->
+  <path class="pipe" stroke="var(--el)" id="eA" d="M304 140 H340"/>
+  <path class="flow" id="feA" d="M304 140 H340"/>
+  <rect class="eq" x="340" y="118" width="78" height="44" rx="4"/>
+  <text x="352" y="145" class="tag">CC-01</text>
+  <text x="340" y="106" class="v">MPPT</text>
+  <path class="pipe" stroke="var(--el)" stroke-width="7" d="M418 140 H788"/>
+  <text x="430" y="128" class="v">barramento CC</text>
+  <path class="pipe" stroke="var(--el)" id="eB" d="M486 140 V172"/>
+  <rect class="eq" x="446" y="172" width="80" height="60" rx="4"/>
+  <rect x="452" y="210" width="68" height="16" fill="var(--rule)"/>
+  <rect x="452" y="210" width="40" height="16" fill="var(--bat)" id="soc"/>
+  <text x="454" y="196" class="tag">B-101</text>
+  <text x="446" y="252" class="v" id="tB">–</text>
+  <text x="446" y="270" class="v" id="tB2">–</text>
+  <path class="pipe" stroke="var(--el)" id="eI" d="M610 140 V172"/>
+  <rect class="eq" x="572" y="172" width="78" height="44" rx="4"/>
+  <text x="582" y="199" class="tag">INV-01</text>
+  <path class="pipe" stroke="var(--aux)" stroke-width="2" stroke-dasharray="5 4" d="M650 194 H662"/>
+  <text x="666" y="199" class="v" id="tAux">–</text>
+  <rect class="eq" x="700" y="118" width="70" height="44" rx="4"/>
+  <text x="712" y="145" class="tag">IC-01</text>
+  <path class="pipe" stroke="var(--el)" id="eP" d="M770 140 H806"/>
+  <path class="flow" id="feP" d="M770 140 H806"/>
+  <!-- EL-101 -->
+  <g id="stack"></g>
+  <text x="806" y="74" class="tag">EL-101 · PEM</text>
+  <text x="806" y="244" class="v" id="tE">–</text>
+  <text x="806" y="262" class="v" id="tE2">–</text>
+  <path stroke="var(--mut)" stroke-width="2" fill="none" d="M906 96 V60" marker-end="url(#ar)" style="color:var(--mut)"/>
+  <text x="914" y="64" class="v">O₂</text>
+  <path class="pipe" stroke="var(--h2)" d="M946 150 H998"/>
+  <path class="flow" id="fH" d="M946 150 H998"/>
+  <!-- TK-101 -->
+  <rect class="eq" x="998" y="80" width="70" height="150" rx="34"/>
+  <clipPath id="ck"><rect x="999" y="81" width="68" height="148" rx="33"/></clipPath>
+  <rect clip-path="url(#ck)" x="998" y="230" width="70" height="0" fill="var(--h2)" opacity=".75" id="h2l"/>
+  <text x="992" y="254" class="tag">TK-101 · H₂</text>
+  <text x="992" y="274" class="v" id="tH">–</text>
+  <!-- MS-101 DCMD -->
+  <rect x="372" y="290" width="200" height="54" fill="color-mix(in srgb,var(--heat) 14%,var(--bg))" stroke="var(--ink)" stroke-width="1.6"/>
+  <rect x="372" y="350" width="200" height="54" fill="color-mix(in srgb,var(--wat) 14%,var(--bg))" stroke="var(--ink)" stroke-width="1.6"/>
+  <path d="M372 347 H572" stroke="var(--ink)" stroke-width="3" stroke-dasharray="2 3"/>
+  <g id="vap"></g>
+  <text x="384" y="428" class="tag">MS-101 · DCMD</text>
+  <text x="388" y="326" class="v" id="tHot">–</text>
+  <text x="388" y="386" class="v" id="tCold">–</text>
+  <!-- TK-102 -->
+  <rect class="eq" x="612" y="296" width="60" height="86" rx="6"/>
+  <rect x="613" y="322" width="58" height="59" fill="var(--heat2)" opacity=".5"/>
+  <text x="682" y="312" class="tag">TK-102</text>
+  <text x="682" y="330" class="v" id="tMk">–</text>
+  <text x="682" y="348" class="v" id="tPg">–</text>
+  <path stroke="var(--wat)" stroke-width="2" fill="none" d="M642 262 V292" marker-end="url(#ar)" style="color:var(--wat)"/>
+  <text x="650" y="276" class="v">reposição</text>
+  <path stroke="var(--heat2)" stroke-width="2" fill="none" d="M672 368 H708" marker-end="url(#ar)" style="color:var(--heat2)"/>
+  <text x="712" y="372" class="v">purga</text>
+  <!-- pumps & cooler -->
+  <circle class="eq" cx="642" cy="482" r="13"/><path d="M636 475 L650 482 L636 489Z" fill="var(--ink)"/>
+  <text x="662" y="487" class="tag">P-101</text><text x="662" y="506" class="v" id="tP1">–</text>
+  <rect class="eq" x="384" y="452" width="122" height="36" rx="4"/>
+  <path d="M398 470 h94" stroke="var(--wat)" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="392" y="512" class="tag">E-101 resfriador</text><text x="392" y="530" class="v" id="tE101">–</text>
+  <circle class="eq" cx="540" cy="470" r="12"/><path d="M534 464 L547 470 L534 476Z" fill="var(--ink)"/>
+  <text x="528" y="500" class="v">P-102</text>
+  <!-- polishing & water tank -->
+  <rect class="eq" x="712" y="412" width="70" height="38" rx="4"/>
+  <text x="722" y="436" class="tag">PL-101</text>
+  <text x="704" y="470" class="v">polimento</text>
+  <rect class="eq" x="818" y="330" width="108" height="130" rx="6"/>
+  <rect x="819" y="459" width="106" height="0" fill="var(--wat)" opacity=".55" id="wl"/>
+  <text x="818" y="482" class="tag">TK-W · água</text>
+  <text x="818" y="502" class="v" id="tW">–</text>
+  <text x="818" y="520" class="v" id="tW2">–</text>
+  </svg></div>
+  <p class="note" id="sampleNote">Dados de exemplo: série sintética horária com perfil típico de Natal/RN (irradiância, temperatura, umidade e vento). Carregue um arquivo do <a href="https://portal.inmet.gov.br/dadoshistoricos">INMET (dados históricos)</a> para simular uma estação real.</p>
+</section>
+
+<section>
+  <h2 id="dayT">Operação do dia</h2>
+  <div class="leg"><span><i style="background:var(--el)"></i>FV (CC, após MPPT)</span><span><i style="background:var(--h2)"></i>PEM (pilha)</span><span><i style="background:var(--aux)"></i>auxiliares</span><span><i style="background:var(--bat)"></i>BESS (+ descarga / − carga)</span><span><i style="background:var(--ink);height:1px;border-top:2px dotted var(--ink)"></i>SOC (eixo direito)</span></div>
+  <div class="fig" style="min-height:280px"><svg id="cP"></svg></div>
+  <div class="two">
+    <div>
+      <div class="leg"><span><i style="background:var(--mut)"></i>T<sub>a</sub></span><span><i style="background:var(--heat)"></i>T<sub>célula</sub></span><span><i style="background:var(--heat2)"></i>T<sub>nf</sub> saída PVT</span><span><i style="background:var(--wat)"></i>T frio entrada</span></div>
+      <div class="fig"><svg id="cT"></svg></div>
+    </div>
+    <div>
+      <div class="leg"><span><i style="background:var(--wat)"></i>permeado (L/h)</span><span><i style="background:var(--h2)"></i>H₂ (g/h, eixo direito)</span></div>
+      <div class="fig"><svg id="cW"></svg></div>
+    </div>
+  </div>
+</section>
+
+<section class="two">
+  <div><h2>H₂ por mês</h2><p class="note">kg produzidos no período simulado</p><div class="bars" id="mH"></div></div>
+  <div><h2>Água purificada por mês</h2><p class="note">m³ de permeado da DCMD (antes do polimento)</p><div class="bars" id="mW"></div></div>
+</section>
+
+<section>
+  <h2 id="skT">Balanço de energia do período</h2>
+  <p class="note" id="skN">Do sol ao hidrogênio: fluxos em kWh acumulados no período simulado.</p>
+  <div style="overflow-x:auto"><div class="fig" style="min-height:440px;min-width:720px"><svg id="sk"></svg></div></div>
+</section>
+
+<section>
+  <h2>Sensibilidade um-fator-por-vez (OAT)</h2>
+  <p class="note">Cada parâmetro varia ±Δ em torno do caso-base com os demais fixos (seção 3.8 da tese). Para ganhar velocidade, a amostra usa os dias 10 a 16 de cada mês do período.</p>
+  <div class="row" style="margin:10px 0">
+    <div><span class="lbl">Resposta</span><select id="oR"><option value="h2">Produção de H₂</option><option value="w">Permeado DCMD</option><option value="eta">η elétrica média do PVT</option><option value="tc">T célula média (sol)</option><option value="sec">Consumo específico (kWh/kg)</option></select></div>
+    <div><span class="lbl">Variação Δ (%)</span><input type="number" id="oD" value="20" min="1" max="80" step="1" style="width:90px"></div>
+    <div><span class="lbl">Amostra</span><select id="oS"><option value="s">Dias 10–16 de cada mês</option><option value="f">Período inteiro</option></select></div>
+    <button class="pri" id="oRun">Rodar OAT</button>
+  </div>
+  <div class="tor" id="tor"><p class="note">Ainda não executada.</p></div>
+</section>
+
+<section>
+  <h2>Exportar</h2>
+  <p class="note">Série horária completa (CSV com “;” e vírgula decimal, pronto para o Excel) e relatório-resumo com os parâmetros e os indicadores.</p>
+  <div class="row" style="margin-top:8px">
+    <button id="dlC">Baixar CSV horário</button><button id="cpC">Copiar CSV</button>
+    <button id="dlR">Baixar relatório</button><button id="cpR">Copiar relatório</button>
+    <span class="note" id="xmsg"></span>
+  </div>
+</section>
+
+<section>
+  <h2>Equações implementadas</h2>
+  <div class="two note" style="font-size:14px">
+    <div>
+      <p><b>PVT (3.1–3.3).</b> Balanço quasiestático do módulo: (τα)G·A = P<sub>el</sub> + (h<sub>w</sub>+U<sub>b</sub>)(T<sub>c</sub>−T<sub>a</sub>)A + h<sub>r</sub>(T<sub>c</sub>−T<sub>céu</sub>)A + Q̇<sub>nf</sub>, com h<sub>w</sub> = 2,8 + 3,0·V<sub>w</sub> e Q̇<sub>nf</sub> = ṁc<sub>p</sub>(1−e<sup>−NTU</sup>)(T<sub>c</sub>−T<sub>nf,in</sub>). A P<sub>el</sub> no ponto de máxima potência vem do modelo de um diodo (Newton–Raphson para I, seção áurea para o MPP), pré-tabelado em (G, T<sub>c</sub>). R<sub>s</sub> é ajustada para reproduzir o P<sub>mp</sub> da ficha. A T<sub>céu</sub> usa Berdahl–Martin quando há UR e Swinbank quando não há. O G no plano inclinado vem de Erbs + modelo isotrópico.</p>
+      <p><b>Nanofluido (3.4–3.7).</b> ρ e (ρc<sub>p</sub>) por regra de mistura, k por Hamilton–Crosser, μ por Brinkman, sobre a água salina do circuito. O h<sub>nf</sub> usa Hausen (laminar) ou Gnielinski (turbulento) quando não há valor do ANSYS.</p>
+    </div>
+    <div>
+      <p><b>DCMD.</b> Contracorrente em 10 segmentos: J = B<sub>m</sub>[a<sub>w</sub>P<sub>sat</sub>(T<sub>hm</sub>) − P<sub>sat</sub>(T<sub>cm</sub>)], com polarização de temperatura (h<sub>f</sub>, h<sub>p</sub>) e de concentração (a<sub>w</sub> do NaCl na parede) e condução k<sub>m</sub>/δ. O circuito fecha com a reposição à T<sub>a</sub> e a purga definida pela salinidade máxima.</p>
+      <p><b>PEM (3.8–3.11).</b> V<sub>cel</sub> = V<sub>rev</sub>(T,p) + η<sub>act</sub> (asinh, ânodo e cátodo) + η<sub>ohm</sub> (Nafion, σ(λ,T)) + η<sub>conc</sub>. A produção segue Faraday, ṅ = η<sub>F</sub>I/2F, com η<sub>F</sub> empírica. A potência fica limitada pela energia disponível ou pela água do TK-W, o que faltar primeiro.</p>
+      <p><b>Despacho.</b> Auxiliares → PEM até o nominal → carga do BESS → vertimento. Fora do sol, o BESS atende os auxiliares e mantém o PEM em carga mínima enquanto SOC &gt; SOC de reserva.</p>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=(x,d=1)=>Number.isFinite(x)?x.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
+const tick=()=>new Promise(r=>setTimeout(r,0));
+const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+/* ---------------- parâmetros ---------------- */
+const GR={met:'Local e cenário meteorológico',pvt:'PV-101 · Arranjo PVT',nf:'TK-102 · Nanofluido e circuito quente',md:'MS-101 · Destilação por membrana',w:'PL-101 · TK-W · Polimento e água',pem:'EL-101 · Eletrolisador PEM',bes:'B-101 · Baterias (BESS)',el:'CC-01 · IC-01 · INV-01 · Conversão'};
+const PD=[
+['met','tz','Fuso dos dados (UTC → local)','h',-3,1],
+['met','tilt','Inclinação dos módulos (0 = G horizontal)','°',6,1,0,'Voltados para o equador. Com 0, usa a irradiância global horizontal do INMET.'],
+['met','alb','Albedo do solo','–',0.2,0.05],
+['met','Gmul','Multiplicador de irradiância','×',1,0.05],
+['met','Taoff','Acréscimo na temperatura ambiente','°C',0,0.5],
+['met','Vwmul','Multiplicador do vento','×',1,0.05],
+['pvt','nMod','Número de módulos PVT','un',24,1],
+['pvt','Amod','Área por módulo','m²',1.94,0.01,1,'Módulo típico de 72 células: substituir pela ficha do fabricante.'],
+['pvt','Pmp','Potência máxima STC','W',390,1,1,'Ficha técnica'],
+['pvt','Voc','Tensão de circuito aberto','V',48.0,0.1,1,'Ficha técnica'],
+['pvt','Isc','Corrente de curto-circuito','A',10.2,0.01,1,'Ficha técnica'],
+['pvt','Ns','Células em série','un',72,1],
+['pvt','aIsc','Coef. de temperatura de I_sc','%/K',0.05,0.01,1,'Ficha técnica'],
+['pvt','nid','Fator de idealidade n','–',1.3,0.05,1,'Modelo de um diodo (estudo precedente)'],
+['pvt','Rsh','Resistência paralela','Ω',400,10,1,'R_s é calibrada automaticamente para reproduzir P_mp'],
+['pvt','tau','Absortância efetiva (τα)','–',0.90,0.01,1,'Duffie & Beckman'],
+['pvt','eps','Emissividade frontal','–',0.90,0.01,1,'Vidro'],
+['pvt','Ub','Perda traseira (isolamento)','W/m²K',0.8,0.1,1,'Isolamento de lã mineral, ~5 cm'],
+['pvt','Rcond','Resistência célula → absorvedor','m²K/W',0.004,0.001,1,'EVA + tedlar + pasta térmica'],
+['pvt','nch','Canais por módulo','un',10,1,1,'Geometria do absorvedor (ANSYS)'],
+['pvt','Dh','Diâmetro hidráulico do canal','mm',8,0.5,1,'Geometria do absorvedor (ANSYS)'],
+['pvt','Lch','Comprimento do canal','m',1.9,0.1,1,'Geometria do absorvedor (ANSYS)'],
+['pvt','hOv','h do nanofluido do ANSYS (vazio = correlação)','W/m²K','',10],
+['pvt','Gon','Irradiância para ligar o circuito','W/m²',120,10],
+['nf','np','Nanopartícula','',"Al2O3"],
+['nf','phi','Fração volumétrica φ','%',1.0,0.1,1,'Faixa da análise paramétrica'],
+['nf','nHC','Fator de forma Hamilton–Crosser (3 = esfera)','–',3,0.5],
+['nf','mMod','Vazão por módulo','kg/s',0.025,0.001,1,'≈ 1,5 L/min por módulo'],
+['nf','Sfeed','Salinidade da água de reposição','g/kg',10,1,1,'Água salobra do semiárido; 35 para água do mar'],
+['nf','Sloop','Salinidade máxima do circuito (define a purga)','g/kg',60,1,1,'Limite de validade das correlações'],
+['nf','dpHot','Perda de carga extra (DCMD + tubos)','kPa',40,5,1,'Estimativa'],
+['nf','etaP','Eficiência das bombas','%',50,1,1,'Bombas pequenas centrífugas'],
+['md','Am','Área de membrana','m²',10,0.5,1,'Dimensionamento livre'],
+['md','Bm','Coef. de permeabilidade B_m (×10⁻⁷)','kg/m²·s·Pa',3.0,0.1,1,'Substituir pelo COMSOL; PTFE típico 2–4×10⁻⁷'],
+['md','dm','Espessura da membrana','µm',150,5,1,'PTFE comercial'],
+['md','epm','Porosidade','%',80,1,1,'PTFE comercial'],
+['md','kpol','k do polímero','W/m·K',0.25,0.01,1,'PTFE'],
+['md','hf','h lado quente (polarização T)','W/m²K',2000,50,1,'Substituir pelo COMSOL'],
+['md','hp','h lado frio (polarização T)','W/m²K',2500,50,1,'Substituir pelo COMSOL'],
+['md','ks','Transferência de massa salina (×10⁻⁴)','m/s',1.0,0.1,1,'Polarização de concentração (COMSOL)'],
+['md','mCold','Vazão do lado frio','kg/s',0.4,0.05,1,'Estimativa'],
+['md','cool','Resfriador E-101','','seco'],
+['md','app','Aproximação do resfriador','K',5,0.5,1,'Estimativa'],
+['md','fan','Ventilador do E-101','% do calor',2,0.5,1,'Dry cooler típico'],
+['md','dpCold','Perda de carga do lado frio','kPa',50,5,1,'Estimativa'],
+['md','rej','Rejeição salina da membrana','%',99.9,0.01,1,'MD: > 99,9 %'],
+['w','pol','Polimento final (leito misto/EDI)','',1],
+['w','polE','Energia do polimento','kWh/m³',0.5,0.1,1,'EDI'],
+['w','polR','Recuperação do polimento','%',95,1,1,'EDI'],
+['w','ecMax','Condutividade máxima para o PEM','µS/cm',1,0.1,0,'Abdelsalam et al. (2024)'],
+['w','tankW','Capacidade do TK-W','L',300,10],
+['w','tankW0','Nível inicial do TK-W','L',100,10],
+['pem','Pnom','Potência nominal da pilha','kW',5,0.5],
+['pem','Acell','Área ativa da célula','cm²',100,10,1,'Stack de pequeno porte'],
+['pem','jNom','Densidade de corrente nominal','A/cm²',2.0,0.1,1,'Wang et al. (2024)'],
+['pem','Top','Temperatura de operação','°C',60,1,1,'Faixa PEM 50–80 °C'],
+['pem','pH2','Pressão do cátodo (H₂)','bar',30,1,1,'Operação diferencial'],
+['pem','pO2','Pressão do ânodo (O₂)','bar',1,0.5],
+['pem','i0a','i₀ do ânodo (×10⁻⁶)','A/cm²',5,0.5,1,'Ir/IrO₂, literatura'],
+['pem','i0c','i₀ do cátodo','A/cm²',0.10,0.01,1,'Pt/C, literatura'],
+['pem','aa','Coef. de transferência α ânodo','–',1.0,0.05,1,'Literatura'],
+['pem','ac','Coef. de transferência α cátodo','–',1.0,0.05,1,'Literatura'],
+['pem','tm','Espessura da membrana (Nafion 115)','µm',127,1,1,'Nafion 115'],
+['pem','lam','Conteúdo de água λ','–',21,0.5,1,'Membrana em água líquida'],
+['pem','Rel','Resistência elétrica de contato','Ω·cm²',0.02,0.005,1,'Literatura'],
+['pem','jlim','Densidade de corrente limite','A/cm²',4,0.1,1,'Literatura'],
+['pem','f1','Eficiência faradaica f₁','(mA/cm²)²',150,10,1,'Forma de Ulleberg'],
+['pem','f2','Eficiência faradaica f₂','–',0.99,0.005,1,'Forma de Ulleberg'],
+['pem','minL','Carga mínima','% nom.',10,1,1,'PEM: 5–10 %'],
+['pem','bop','BoP do PEM (bombas, arrefecimento)','% da pilha',6,0.5,1,'Estimativa'],
+['pem','wLoss','Água além da estequiometria','%',10,1,1,'9 kg/kg estequiométrico (seção 2.2)'],
+['bes','Eb','Capacidade','kWh',20,1],
+['bes','socMin','SOC mínimo','%',20,1,1,'Li-íon'],
+['bes','socMax','SOC máximo','%',95,1,1,'Li-íon'],
+['bes','soc0','SOC inicial','%',50,1],
+['bes','socRes','SOC mínimo para manter o PEM','%',40,1],
+['bes','etaC','Eficiência de carga','%',95,0.5,1,'Li-íon'],
+['bes','etaD','Eficiência de descarga','%',95,0.5,1,'Li-íon'],
+['bes','cR','Taxa máxima','C',0.5,0.1,1,'Li-íon'],
+['bes','night','Manter o PEM em carga mínima com o BESS fora do sol','',1],
+['el','etaM','MPPT + CC-CC do arranjo (CC-01)','%',98,0.5,1,'Fabricantes'],
+['el','etaIC','CC-CC do PEM (IC-01)','%',97,0.5,1,'Fabricantes'],
+['el','etaInv','Inversor dos auxiliares (INV-01)','%',96,0.5,1,'Fabricantes'],
+['el','Pctrl','Controle e monitoramento (24 h)','W',60,5,1,'Estimativa']
+].map(a=>({g:a[0],id:a[1],l:a[2],u:a[3],v:a[4],st:a[5],p:a[6],s:a[7]}));
+const SEL={np:[['none','Nenhum (fluido base)'],['Al2O3','Al₂O₃'],['TiO2','TiO₂'],['ZnO','ZnO']],cool:[['seco','Seco (T_a + aproximação)'],['evap','Evaporativo (bulbo úmido; usa UR)']]};
+const CHK={pol:1,night:1};
+const NP={none:{rho:1,cp:1,k:1},Al2O3:{rho:3970,cp:765,k:40},TiO2:{rho:4250,cp:686,k:8.95},ZnO:{rho:5606,cp:495,k:13}};
+const LS='h2vSim.params.v1';
+let P={};
+const defP=()=>Object.fromEntries(PD.map(d=>[d.id,d.v]));
+function loadP(){P=defP();try{const s=JSON.parse(localStorage.getItem(LS)||'{}');for(const k in s)if(k in P)P[k]=s[k]}catch(e){}}
+function saveP(){try{localStorage.setItem(LS,JSON.stringify(P))}catch(e){}}
+function renderParams(){
+  $('#params').innerHTML=Object.keys(GR).map((g,i)=>`<details class="g"${i<2?' open':''}><summary>${GR[g]}</summary>${PD.filter(d=>d.g===g).map(d=>{
+    const lab=`<label for="p_${d.id}">${esc(d.l)}${d.p?`<span class="pv" title="${esc(d.s||'Valor provisório da literatura')}">prov.</span>`:''}</label>`;
+    if(SEL[d.id])return `<div class="f" style="grid-template-columns:1fr">${lab}<select id="p_${d.id}">${SEL[d.id].map(o=>`<option value="${o[0]}"${P[d.id]===o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+    if(d.id in CHK)return `<div class="f" style="grid-template-columns:24px 1fr"><input type="checkbox" id="p_${d.id}"${P[d.id]?' checked':''} style="width:20px;height:20px"><label for="p_${d.id}">${esc(d.l)}</label></div>`;
+    return `<div class="f">${lab}<div><input type="number" id="p_${d.id}" step="${d.st}" value="${P[d.id]}"><div class="u">${esc(d.u)}</div></div></div>`}).join('')}</details>`).join('');
+}
+$('#params').addEventListener('change',e=>{const id=e.target.id.slice(2);if(!(id in P))return;
+  if(e.target.type==='checkbox')P[id]=e.target.checked?1:0;else if(e.target.tagName==='SELECT')P[id]=e.target.value;else P[id]=e.target.value===''?'':+e.target.value;
+  saveP();schedule()});
+
+/* ---------------- propriedades ---------------- */
+const SIG=5.670374e-8,F=96485.33,RG=8.314462,qe=1.602176634e-19,kB=1.380649e-23;
+const psat=T=>Math.exp(23.1964-3816.44/(T+273.15-46.13));
+const hv=T=>(2501-2.361*T)*1000;
+function water(T,S){const rho=1000*(1-(T+288.9414)/(508929.2*(T+68.12963))*(T-3.9863)**2)+0.75*S;
+  const cp=(4206.8-1.1262*T+0.012026*T*T)*(1-0.0011*S);const k=(0.5706+0.001756*T-6.46e-6*T*T)*(1-0.0003*S);
+  const mu=2.414e-5*10**(247.8/(T+133.15))*(1+0.0017*S);return{rho,cp,k,mu}}
+function nfProps(T,S,P){const b=water(T,S);const n=NP[P.np]||NP.none;const f=P.np==='none'?0:Math.max(0,P.phi)/100;if(!f)return b;
+  const rho=(1-f)*b.rho+f*n.rho,cp=((1-f)*b.rho*b.cp+f*n.rho*n.cp)/rho,m=P.nHC;
+  const k=b.k*(n.k+(m-1)*b.k-(m-1)*f*(b.k-n.k))/(n.k+(m-1)*b.k+f*(b.k-n.k));return{rho,cp,k,mu:b.mu*(1-f)**-2.5}}
+function awNaCl(S){const m=1000*S/(58.44*Math.max(1,1000-S));return Math.max(0.5,1-0.03112*m-0.001482*m*m)}
+function wetBulb(T,RH){return T*Math.atan(0.151977*Math.sqrt(RH+8.313659))+Math.atan(T+RH)-Math.atan(RH-1.676331)+0.00391838*RH**1.5*Math.atan(0.023101*RH)-4.686035}
+function tSky(Ta,RH){const K=Ta+273.15;if(Number.isFinite(RH)&&RH>0){const g=Math.log(RH/100)+17.62*Ta/(243.12+Ta),td=243.12*g/(17.62-g);const e=0.711+0.56*td/100+0.73*(td/100)**2;return K*Math.max(0.5,e)**0.25-273.15}return 0.0552*K**1.5-273.15}
+
+/* ---------------- modelo de um diodo (PV-101) ---------------- */
+function buildPV(P){const Ns=P.Ns,n=P.nid,Rsh=P.Rsh,Isc=P.Isc,Voc=P.Voc,Tr=298.15,Eg=1.121;const Vt=T=>n*kB*T/qe*Ns;
+  const mk=Rs=>{const Iph0=Isc*(1+Rs/Rsh);return{Rs,Iph0,I0r:(Iph0-Voc/Rsh)/(Math.exp(Voc/Vt(Tr))-1)}};
+  function mpp(m,G,Tc){if(G<=0)return 0;const T=Tc+273.15,vt=Vt(T);const Iph=m.Iph0*G/1000*(1+P.aIsc/100*(Tc-25));
+    const I0=m.I0r*(T/Tr)**3*Math.exp(qe*Eg/(n*kB)*(1/Tr-1/T));if(Iph<=0)return 0;
+    const cur=V=>{let I=Iph;for(let k=0;k<40;k++){const e=Math.exp((V+I*m.Rs)/vt);const f=Iph-I0*(e-1)-(V+I*m.Rs)/Rsh-I,df=-I0*e*m.Rs/vt-m.Rs/Rsh-1,d=f/df;I-=d;if(Math.abs(d)<1e-7)break}return I};
+    let a=0,b=vt*Math.log(Iph/I0+1);const r=0.618034;let x1=b-r*(b-a),x2=a+r*(b-a),f1=x1*cur(x1),f2=x2*cur(x2);
+    for(let k=0;k<36;k++){if(f1>f2){b=x2;x2=x1;f2=f1;x1=b-r*(b-a);f1=x1*cur(x1)}else{a=x1;x1=x2;f1=f2;x2=a+r*(b-a);f2=x2*cur(x2)}}return Math.max(0,(f1+f2)/2)}
+  let lo=0,hi=2,m=mk(0),warn='';
+  if(mpp(m,1000,25)<P.Pmp){warn='P_mp da ficha não é alcançável com R_s = 0: confira V_oc, I_sc e n.';}
+  else{for(let k=0;k<40;k++){const mid=(lo+hi)/2;if(mpp(mk(mid),1000,25)>P.Pmp)lo=mid;else hi=mid}m=mk((lo+hi)/2)}
+  const gS=20,gN=71,tS=1,t0=-10,tN=131,tab=new Float32Array(gN*tN);
+  for(let i=0;i<gN;i++)for(let j=0;j<tN;j++)tab[i*tN+j]=mpp(m,i*gS,t0+j*tS);
+  const f=(G,Tc)=>{if(G<=0)return 0;let x=Math.min(G/gS,gN-1.0001),y=Math.min(Math.max((Tc-t0)/tS,0),tN-1.0001);const i=x|0,j=y|0,u=x-i,v=y-j;
+    return (1-u)*((1-v)*tab[i*tN+j]+v*tab[i*tN+j+1])+u*((1-v)*tab[(i+1)*tN+j]+v*tab[(i+1)*tN+j+1])};
+  return{f,Rs:m.Rs,stc:mpp(m,1000,25),warn,etaStc:mpp(m,1000,25)/(1000*P.Amod)}}
+
+/* ---------------- eletrolisador PEM (EL-101) ---------------- */
+function buildPEM(P){const T=P.Top+273.15,A=P.Acell;
+  const Erev=1.229-0.9e-3*(T-298.15)+RG*T/(2*F)*Math.log(Math.max(1e-6,P.pH2*Math.sqrt(P.pO2)));
+  const sig=Math.max(1e-3,(0.005139*P.lam-0.00326)*Math.exp(1268*(1/303-1/T)));
+  const V=j=>{if(j<=0)return Erev;const act=RG*T/(P.aa*F)*Math.asinh(j/(2*P.i0a*1e-6))+RG*T/(P.ac*F)*Math.asinh(j/(2*P.i0c));
+    const ohm=j*(P.tm*1e-4/sig+P.Rel);const conc=j<P.jlim*0.999?-RG*T/(2*F)*Math.log(1-j/P.jlim):1;return Erev+act+ohm+conc};
+  const etaF=j=>{const i=j*1000;return i*i/(P.f1+i*i)*P.f2};
+  const Nc=Math.max(1,Math.round(P.Pnom*1000/(V(P.jNom)*P.jNom*A)));
+  const N=400,J=new Float64Array(N+1),Pw=new Float64Array(N+1),H=new Float64Array(N+1);
+  for(let k=0;k<=N;k++){const j=P.jNom*k/N;J[k]=j;Pw[k]=Nc*A*j*V(j)/1000;H[k]=etaF(j)*j*A*Nc/(2*F)*2.016e-3*3600}
+  const inv=(arr,x)=>{if(x<=0)return 0;if(x>=arr[N])return P.jNom;let lo=0,hi=N;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m]<x)lo=m;else hi=m}const u=(x-arr[lo])/(arr[hi]-arr[lo]||1);return J[lo]+u*(J[hi]-J[lo])};
+  const h2=j=>etaF(j)*j*A*Nc/(2*F)*2.016e-3*3600;
+  return{Nc,V,Erev,Pnom:Pw[N],jOfP:p=>inv(Pw,p),jOfH:h=>inv(H,h),h2,pOfJ:j=>Nc*A*j*V(j)/1000,etaF}}
+
+/* ---------------- DCMD (MS-101) ---------------- */
+function buildMD(P){const Gm=((P.epm/100)*0.026+(1-P.epm/100)*P.kpol)/(P.dm*1e-6),Bm=P.Bm*1e-7,hf=P.hf,hp=P.hp,ks=P.ks*1e-4,N=10,dA=P.Am/N;
+  function seg(Th,Tc,S){let Thm=Th-1,Tcm=Tc+1,J=0,q=0,qe=0;
+    for(let k=0;k<10;k++){const Sm=Math.min(S*Math.exp(J/(1000*ks)),300);J=Math.max(0,Bm*(awNaCl(Sm)*psat(Thm)-psat(Tcm)));
+      qe=J*hv(Thm);q=qe+Gm*(Thm-Tcm);const a=Th-q/hf,b=Tc+q/hp;Thm+=0.6*(a-Thm);Tcm+=0.6*(b-Tcm)}return[J,q,qe]}
+  function run(Thi,mh,cph,Tco,mc,cpc,S){let Th=Thi,Tc=Tco,J=0,Qe=0,Qc=0;
+    for(let i=0;i<N;i++){const r=seg(Th,Tc,S);J+=r[0]*dA;Qe+=r[2]*dA;Qc+=(r[1]-r[2])*dA;Th-=r[1]*dA/(mh*cph);Tc-=r[1]*dA/(mc*cpc)}
+    return{Tci:Tc,Tho:Th,J,Qe,Qc,Tco}}
+  return function(Thi,mh,cph,Tci,mc,cpc,S){if(Thi<=Tci+0.2||P.Am<=0)return{Tho:Thi,Tco:Tci,J:0,Qe:0,Qc:0};
+    let a=Tci,b=Thi,ra=run(Thi,mh,cph,a,mc,cpc,S),rb=run(Thi,mh,cph,b,mc,cpc,S),fa=ra.Tci-Tci,fb=rb.Tci-Tci,side=0,best=Math.abs(fa)<Math.abs(fb)?ra:rb;
+    if(fa*fb>0)return best;
+    for(let k=0;k<24;k++){const c=(a*fb-b*fa)/(fb-fa),rc=run(Thi,mh,cph,c,mc,cpc,S),fc=rc.Tci-Tci;best=rc;if(Math.abs(fc)<0.01)break;
+      if(fc*fb>0){b=c;fb=fc;if(side===-1)fa/=2;side=-1}else{a=c;fa=fc;if(side===1)fb/=2;side=1}}
+    return best}}
+
+/* ---------------- geometria solar ---------------- */
+const D2R=Math.PI/180;
+function poa(G,tms,lat,lon,P){if(G<=0)return 0;const beta=P.tilt*D2R;if(!beta)return G;
+  const d=new Date(tms-1800e3);const n=Math.floor((d-Date.UTC(d.getUTCFullYear(),0,0))/864e5);
+  const hUTC=d.getUTCHours()+d.getUTCMinutes()/60;const B=(n-81)*360/364*D2R;const eot=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
+  const st=hUTC+lon/15+eot/60,w=15*(st-12)*D2R,dec=23.45*Math.sin(360*(284+n)/365*D2R)*D2R,ph=lat*D2R;
+  const cz=Math.sin(ph)*Math.sin(dec)+Math.cos(ph)*Math.cos(dec)*Math.cos(w);if(cz<0.08)return G;
+  const G0=1367*(1+0.033*Math.cos(360*n/365*D2R))*cz;const kt=Math.min(1,G/G0);
+  const fd=kt<=0.22?1-0.09*kt:kt<=0.8?0.9511-0.1604*kt+4.388*kt**2-16.638*kt**3+12.336*kt**4:0.165;
+  const g=lat<0?Math.PI:0;
+  const ct=Math.sin(dec)*Math.sin(ph)*Math.cos(beta)-Math.sin(dec)*Math.cos(ph)*Math.sin(beta)*Math.cos(g)+Math.cos(dec)*Math.cos(ph)*Math.cos(beta)*Math.cos(w)+Math.cos(dec)*Math.sin(ph)*Math.sin(beta)*Math.cos(g)*Math.cos(w)+Math.cos(dec)*Math.sin(beta)*Math.sin(g)*Math.sin(w);
+  const Rb=Math.min(5,Math.max(0,ct)/cz);return Math.max(0,G*(1-fd)*Rb+G*fd*(1+Math.cos(beta))/2+G*P.alb*(1-Math.cos(beta))/2)}
+
+/* ---------------- simulação acoplada ---------------- */
+const COLS=['G','Gp','Ta','RH','Vw','Tc','Tin','Tout','Tho','Tci','Tco','Ppv','Pdc','Paux','Ploop','Pcold','Pfan','Ppol','Ps','Pb','soc','curt','unm','perm','tw','h2','h2c','V','j','Qu','Qe','Qc','mk','pg','lim','on','eta','sun'];
+function derived(P){const pv=buildPV(P),pem=buildPEM(P),md=buildMD(P);
+  const pr=nfProps(40,P.Sloop,P);let h,Re,u;const D=P.Dh/1000,Ac=Math.PI*D*D/4*P.nch;u=P.mMod/(pr.rho*Ac);Re=pr.rho*u*D/pr.mu;const Pr=pr.cp*pr.mu/pr.k;
+  if(P.hOv!==''&&+P.hOv>0)h=+P.hOv;else{let Nu;if(Re<2300){const Gz=Re*Pr*D/P.Lch;Nu=3.66+0.0668*Gz/(1+0.04*Gz**(2/3))}else{const f=(0.79*Math.log(Re)-1.64)**-2;Nu=f/8*(Re-1000)*Pr/(1+12.7*Math.sqrt(f/8)*(Pr**(2/3)-1))}h=Nu*pr.k/D}
+  const Awet=P.nch*Math.PI*D*P.Lch,Ucf=1/(P.Rcond+P.Amod/(h*Awet)),UA=Ucf*P.Amod;
+  const fr=Re<2300?64/Math.max(Re,1):0.316*Re**-0.25,dpPVT=fr*(P.Lch/D)*pr.rho*u*u/2*1.5;
+  return{pv,pem,md,h,Re,u,UA,pr,dpPVT,kWp:pv.stc*P.nMod/1000}}
+
+async function simulate(P,Wx,idx,prog){const n=idx.length,R={};for(const c of COLS)R[c]=new Float32Array(n);R.t=new Float64Array(n);
+  const D=derived(P),A=P.Amod,Nm=P.nMod,mMod=P.mMod,mTot=mMod*Nm,ep=P.etaP/100;
+  const E=P.Eb,etaC=P.etaC/100,etaD=P.etaD/100,kP=1/(P.etaIC/100)+(P.bop/100)/(P.etaInv/100),inv=P.etaInv/100;
+  let soc=P.soc0/100,tw=P.tankW0,h2c=0,TinPrev=NaN,curDay='';const lat=Wx.meta.lat,lon=Wx.meta.lon;
+  const Sl=Math.max(P.Sloop,P.Sfeed+0.1);
+  const tds=Sl*(1-P.rej/100)*1000,ec0=2*tds,ok=P.pol?true:ec0<=P.ecMax;
+  for(let k=0;k<n;k++){const i=idx[k];R.t[k]=Wx.t[i];
+    const G=Math.max(0,Wx.G[i])*P.Gmul,Ta=Wx.Ta[i]+P.Taoff,RH=Wx.RH[i],Vw=Math.max(0,Wx.Vw[i]*P.Vwmul);
+    const Gp=poa(G,Wx.t[i],lat,lon,P),Tsk=tSky(Ta,RH),hw=2.8+3.0*Vw;
+    const on=Gp>=P.Gon&&mTot>0;let Tc=Ta,Pm=0,Qu=0,Tin=Ta,Tout=Ta,Tho=Ta,Tco=Ta,J=0,Qe=0,Qc=0,mk=0,pg=0,cpn=4000,rho=1000;
+    const coolT=(P.cool==='evap'&&Number.isFinite(RH))?wetBulb(Ta,RH):Ta;const Tci=coolT+P.app;
+    const pvt=(Tin,C)=>{let T=Tin+5;let Pe=0;for(let it=0;it<10;it++){const K=T+273.15,S=Tsk+273.15,hr=P.eps*SIG*(K*K+S*S)*(K+S);Pe=D.pv.f(Gp,T);
+        const Tn=(P.tau*Gp*A-Pe+(hw+P.Ub)*A*Ta+hr*A*Tsk+C*Tin)/((hw+P.Ub+hr)*A+C);T+=0.8*(Tn-T)}return[T,Pe]};
+    if(on){let Ti=Number.isFinite(TinPrev)?TinPrev:Ta+2;let r;
+      for(let it=0;it<14;it++){const pr=nfProps(Ti+5,Sl,P);cpn=pr.cp;rho=pr.rho;const C=mMod*cpn*(1-Math.exp(-D.UA/(mMod*cpn)));
+        const [T,Pe]=pvt(Ti,C);Tc=T;Pm=Pe;Qu=C*(T-Ti);Tout=Ti+Qu/(mMod*cpn);
+        const cpc=water(Tci+5,0).cp;r=D.md(Tout,mTot,cpn,Tci,P.mCold,cpc,Sl);
+        J=r.J;pg=J*P.Sfeed/(Sl-P.Sfeed);mk=J+pg;const ret=((mTot-mk)*r.Tho+mk*Ta)/mTot;const dT=ret-Ti;Ti+=0.7*dT;Tin=Ti;if(Math.abs(dT)<0.01)break}
+      Tho=r.Tho;Tco=r.Tco;Qe=r.Qe;Qc=r.Qc;TinPrev=Tin}
+    else{const [T,Pe]=pvt(Ta,0);Tc=T;Pm=Pe;TinPrev=NaN;Tin=Tout=Tho=Ta;Tco=Tci}
+    const Ppv=Pm*Nm/1000,Pdc=Ppv*P.etaM/100;
+    const Ploop=on?mTot/rho*(D.dpPVT+P.dpHot*1000)/ep/1000:0,Pcold=on?P.mCold/1000*P.dpCold*1000/ep/1000:0,Pfan=on?(Qe+Qc)/1000*P.fan/100:0;
+    const permL=J*3600;let wIn=0,Ppol=0;if(ok){wIn=P.pol?permL*P.polR/100:permL;Ppol=P.pol?permL/1000*P.polE:0}
+    tw=Math.min(P.tankW,tw+wIn);
+    const auxAC=Ploop+Pcold+Pfan+Ppol+P.Pctrl/1000,auxDC=auxAC/inv;
+    const wPerKg=8.936*(1+P.wLoss/100),h2w=tw/wPerKg,Pw=D.pem.pOfJ(D.pem.jOfH(h2w));
+    const PsMax=Math.min(D.pem.Pnom,Pw),PsMin=P.minL/100*D.pem.Pnom;
+    const chMax=E>0?Math.max(0,Math.min(P.cR*E,(P.socMax/100-soc)*E/etaC)):0;
+    const dMax=lim=>E>0?Math.max(0,Math.min(P.cR*E,(soc-lim/100)*E*etaD)):0;
+    let sur=Pdc-auxDC,Ps=0,dis=0,ch=0,curt=0,unm=0;
+    if(sur>=0){Ps=Math.min(PsMax,sur/kP);
+      if(Ps<PsMin){if(P.night&&PsMax>=PsMin&&PsMin>0){const need=PsMin*kP-sur;if(dMax(P.socRes)>=need){dis=need;Ps=PsMin}else Ps=0}else Ps=0}
+      if(!dis){const rem=sur-Ps*kP;ch=Math.min(rem,chMax);curt=rem-ch}}
+    else{const need=-sur;dis=Math.min(need,dMax(P.socMin));unm=need-dis;
+      if(unm<1e-9&&P.night&&PsMax>=PsMin&&PsMin>0){const av=Math.min(dMax(P.socRes),P.cR*E-dis);if(av>=PsMin*kP){Ps=PsMin;dis+=PsMin*kP}}}
+    if(E>0)soc+=(ch*etaC-dis/etaD)/E;
+    const j=D.pem.jOfP(Ps),h2=Ps>0?D.pem.h2(j):0;tw=Math.max(0,tw-h2*wPerKg);const dy=lday(Wx.t[i]);if(dy!==curDay){curDay=dy;h2c=0}h2c+=h2;
+    const lim=Ps<=0?0:(Pw<D.pem.Pnom&&Ps>=Pw-1e-6)?2:(Ps>=D.pem.Pnom-1e-6)?3:dis>0&&sur>=0?4:dis>0?5:1;
+    const o=R;o.G[k]=G;o.Gp[k]=Gp;o.Ta[k]=Ta;o.RH[k]=RH;o.Vw[k]=Vw;o.Tc[k]=Tc;o.Tin[k]=Tin;o.Tout[k]=Tout;o.Tho[k]=Tho;o.Tci[k]=Tci;o.Tco[k]=Tco;
+    o.Ppv[k]=Ppv;o.Pdc[k]=Pdc;o.Paux[k]=auxDC;o.Ploop[k]=Ploop;o.Pcold[k]=Pcold;o.Pfan[k]=Pfan;o.Ppol[k]=Ppol;o.Ps[k]=Ps;o.Pb[k]=dis-ch;o.soc[k]=soc*100;o.curt[k]=curt;o.unm[k]=unm;
+    o.perm[k]=permL;o.tw[k]=tw;o.h2[k]=h2;o.h2c[k]=h2c;o.V[k]=Ps>0?D.pem.V(j):0;o.j[k]=j;o.Qu[k]=Qu*Nm/1000;o.Qe[k]=Qe/1000;o.Qc[k]=Qc/1000;o.mk[k]=mk*3600;o.pg[k]=pg*3600;o.lim[k]=lim;o.on[k]=on?1:0;
+    o.eta[k]=Gp>0?Pm/(Gp*A):0;o.sun[k]=Gp*A*Nm/1000;
+    if(prog&&k%1500===1499){prog(k/n);await tick()}}
+  R.D=D;R.ec0=ec0;R.ok=ok;R.wPerKg=8.936*(1+P.wLoss/100);return R}
+
+/* ---------------- dados meteorológicos ---------------- */
+let W=null,catalog=[],curSt=null;
+function sampleData(){const t=[],G=[],Ta=[],RH=[],Vw=[];let s=12345;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  const lat=-5.837,lon=-35.208,kM=[.66,.64,.6,.55,.53,.5,.52,.6,.67,.7,.7,.68],TM=[27.6,27.8,27.6,27.2,26.6,25.8,25.2,25.3,26,26.8,27.3,27.6],VM=[4.4,4.2,3.9,3.8,4,4.3,4.8,5.5,5.6,5.4,5,4.7];
+  let kd=0.6;for(let d=0;d<365;d++){const m=new Date(Date.UTC(2025,0,1+d)).getUTCMonth();kd=0.5*kd+0.5*(kM[m]+(rnd()-0.5)*0.32);const tm=TM[m]+(rnd()-0.5)*1.2;
+    for(let h=0;h<24;h++){const ms=Date.UTC(2025,0,1+d,h+4);t.push(ms);const dd=new Date(ms-1800e3),n=d+1,hU=dd.getUTCHours()+0.5,st=hU+lon/15,w=15*(st-12)*D2R,dec=23.45*Math.sin(360*(284+n)/365*D2R)*D2R;
+      const cz=Math.sin(lat*D2R)*Math.sin(dec)+Math.cos(lat*D2R)*Math.cos(dec)*Math.cos(w);const g=cz>0?1367*cz*Math.min(0.82,Math.max(0.1,kd+(rnd()-0.5)*0.18)):0;G.push(Math.round(g));
+      const hl=h+0.5;const ta=tm+2.6*Math.cos((hl-14)/24*2*Math.PI)+(rnd()-0.5)*0.4;Ta.push(+ta.toFixed(1));RH.push(Math.round(Math.min(98,78-4.2*(ta-tm)+(rnd()-0.5)*6)));
+      Vw.push(+Math.max(0.3,VM[m]*(1+0.28*Math.cos((hl-13)/24*2*Math.PI))+(rnd()-0.5)*1).toFixed(1))}}
+  return{t:Float64Array.from(t),G:Float32Array.from(G),Ta:Float32Array.from(Ta),RH:Float32Array.from(RH),Vw:Float32Array.from(Vw),hasRH:true,meta:{name:'Série sintética (perfil de Natal/RN)',code:'EXEMPLO',uf:'RN',lat,lon,alt:46,q:'Sem falhas'}}}
+const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().trim();
+const num=s=>{if(s==null)return NaN;s=String(s).trim().replace(',','.');if(s===''||s==='-9999'||s==='-9999.0')return NaN;if(s.startsWith('.'))s='0'+s;if(s.startsWith('-.'))s='-0'+s.slice(1);const v=+s;return v<=-9999?NaN:v};
+function parseINMET(txt){const L=txt.split(/\r?\n/);const meta={};let hi=-1;
+  for(let i=0;i<Math.min(L.length,20);i++){const c=L[i].split(';');const k=norm(c[0]);if(k.startsWith('DATA')&&c.length>5){hi=i;break}
+    if(k.startsWith('ESTAC'))meta.name=c[1]?.trim();else if(k.startsWith('CODIGO'))meta.code=c[1]?.trim();else if(k==='UF:')meta.uf=c[1]?.trim();
+    else if(k.startsWith('LATITUDE'))meta.lat=num(c[1]);else if(k.startsWith('LONGITUDE'))meta.lon=num(c[1]);else if(k.startsWith('ALTITUDE'))meta.alt=num(c[1])}
+  if(hi<0)throw new Error('Cabeçalho do INMET não encontrado (linha “Data;Hora…”).');
+  const H=L[hi].split(';').map(norm);const fi=f=>H.findIndex(f);
+  const iD=fi(h=>h.startsWith('DATA')),iH=fi(h=>h.startsWith('HORA')),iG=fi(h=>h.startsWith('RADIACAO')),iT=fi(h=>h.startsWith('TEMPERATURA DO AR')),iU=fi(h=>h.startsWith('UMIDADE RELATIVA DO AR, HOR')),iV=fi(h=>h.startsWith('VENTO, VELOCIDADE'));
+  if(iG<0||iT<0||iV<0)throw new Error('Colunas de radiação, temperatura ou vento não encontradas.');
+  const rows=[];for(let i=hi+1;i<L.length;i++){const c=L[i].split(';');if(c.length<5||!c[iD])continue;
+    const dm=c[iD].match(/(\d{4})[\/-](\d{2})[\/-](\d{2})/);if(!dm)continue;const hm=(c[iH]||'').match(/(\d{2}):?(\d{2})/);const hh=hm?+hm[1]:0;
+    rows.push([Date.UTC(+dm[1],+dm[2]-1,+dm[3],hh),num(c[iG]),num(c[iT]),iU>=0?num(c[iU]):NaN,num(c[iV])])}
+  return{meta,rows}}
+function buildW(parts){const meta=Object.assign({},parts[0].meta);const map=new Map();for(const p of parts)for(const r of p.rows)map.set(r[0],r);
+  const rows=[...map.values()].sort((a,b)=>a[0]-b[0]);if(!rows.length)throw new Error('Arquivo sem linhas de dados.');
+  const n=rows.length,t=new Float64Array(n),G=new Float32Array(n),Ta=new Float32Array(n),RH=new Float32Array(n),Vw=new Float32Array(n);
+  let gm=0,dayN=0;for(let i=0;i<n;i++){const r=rows[i];t[i]=r[0];G[i]=Number.isFinite(r[1])?Math.max(0,r[1]/3.6):NaN;Ta[i]=r[2];RH[i]=r[3];Vw[i]=r[4]}
+  const fill=a=>{let c=0,last=-1;for(let i=0;i<n;i++){if(Number.isFinite(a[i])){if(last>=0&&i-last>1)for(let j=last+1;j<i;j++){a[j]=a[last]+(a[i]-a[last])*(j-last)/(i-last);c++}last=i}}
+    if(last<0)return-1;for(let i=0;i<n;i++)if(!Number.isFinite(a[i])){a[i]=a[last];c++}return c};
+  const cT=fill(Ta),cV=fill(Vw);const hasRH=RH.some(Number.isFinite);const cU=hasRH?fill(RH):0;
+  for(let i=0;i<n;i++){const hl=(new Date(t[i]-3*3600e3).getUTCHours()+23)%24;const day=hl>=8&&hl<=16;if(day)dayN++;if(!Number.isFinite(G[i])){G[i]=0;if(day)gm++}}
+  if(cT<0||cV<0)throw new Error('Temperatura ou vento sem dados válidos nesta estação.');
+  meta.lat=Number.isFinite(meta.lat)?meta.lat:-8;meta.lon=Number.isFinite(meta.lon)?meta.lon:-38;
+  meta.q=`${nf(100*gm/Math.max(1,dayN),1)} % das horas diurnas sem radiação (zeradas); ${cT} h de T e ${cV} h de vento interpoladas${hasRH?`; ${cU} h de UR interpoladas`:'; sem umidade no arquivo'}`;
+  return{t,G,Ta,RH,Vw,hasRH,meta}}
+
+async function onFiles(files){msg('Lendo arquivos…',0.05);let added=0;
+  for(const f of files){try{
+    if(/\.zip$/i.test(f.name)){if(!window.JSZip)throw new Error('Biblioteca JSZip não carregou: use o CSV extraído.');
+      const z=await JSZip.loadAsync(f,{});z.forEach((path,e)=>{if(e.dir||!/\.csv$/i.test(path))return;const base=path.split('/').pop();
+        const m=base.match(/^INMET_([A-Z]+)_([A-Z]{2})_([A-Z0-9]+)_(.+?)_\d{2}-\d{2}-(\d{4})_A_/i);
+        catalog.push({key:m?m[3]:base,name:m?m[4].replace(/_/g,' '):base,uf:m?m[2]:'',reg:m?m[1]:'',yr:m?m[5]:'',get:()=>e.async('uint8array')});added++})}
+    else{const buf=new Uint8Array(await f.arrayBuffer());const txt=new TextDecoder('iso-8859-1').decode(buf);const p=parseINMET(txt);
+      catalog.push({key:p.meta.code||f.name,name:p.meta.name||f.name,uf:p.meta.uf||'',yr:'',get:async()=>buf});added++}
+  }catch(e){msg('Erro: '+e.message,0);return}}
+  msg(`${added} arquivo(s) de estação lidos. Escolha a estação na lista.`,0);renderStations()}
+function stations(){const m=new Map();for(const c of catalog){if(!m.has(c.key))m.set(c.key,{key:c.key,name:c.name,uf:c.uf,yrs:[],items:[]});const s=m.get(c.key);s.items.push(c);if(c.yr)s.yrs.push(c.yr)}return[...m.values()].sort((a,b)=>(a.uf+a.name).localeCompare(b.uf+b.name))}
+function renderStations(){const st=stations();$('#stbox').hidden=!st.length;$('#stn').textContent=st.length;const q=norm($('#stq').value||'');
+  $('#stl').innerHTML=st.filter(s=>!q||norm(s.name+' '+s.uf+' '+s.key).includes(q)).map(s=>`<button data-k="${esc(s.key)}" class="${s.key===curSt?'on':''}">${esc(s.uf)} · ${esc(s.name)} <span class="note">${esc(s.key)}${s.yrs.length?' · '+esc(s.yrs.sort().join(', ')):''}</span></button>`).join('')||'<p class="note" style="padding:6px">Nenhuma estação com esse filtro.</p>'}
+$('#stq').addEventListener('input',renderStations);
+$('#stl').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const s=stations().find(x=>x.key===b.dataset.k);if(!s)return;
+  curSt=s.key;renderStations();msg('Lendo a estação '+s.name+'…',0.1);
+  try{const parts=[];for(const it of s.items){const buf=await it.get();parts.push(parseINMET(new TextDecoder('iso-8859-1').decode(buf)))}
+    W=buildW(parts);$('#sampleNote').hidden=true;setRange(true);run()}catch(err){msg('Erro: '+err.message,0)}});
+$('#file').addEventListener('change',e=>{if(e.target.files.length)onFiles([...e.target.files])});
+
+/* ---------------- período ---------------- */
+const tzms=()=>P.tz*3600e3;
+const lday=ms=>{const d=new Date(ms+tzms()-1);return`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`};
+function setRange(reset){const a=lday(W.t[0]+3600e3),b=lday(W.t[W.t.length-1]);for(const id of['#d0','#d1','#day']){$(id).min=a;$(id).max=b}
+  if(reset||!$('#d0').value){$('#d0').value=a;$('#d1').value=b}renderMeta()}
+function renderMeta(){const m=W.meta;$('#meta').innerHTML=`<div><span>Estação</span><b>${esc(m.name||'–')}${m.uf?' / '+esc(m.uf):''}</b></div><div><span>Código</span><b>${esc(m.code||curSt||'–')}</b></div><div><span>Lat / lon</span><b>${nf(m.lat,3)} / ${nf(m.lon,3)}</b></div><div><span>Registros</span><b>${W.t.length.toLocaleString('pt-BR')} h</b></div><p class="note" style="margin:4px 0 0">${esc(m.q||'')}</p>`}
+function indices(sample){const a=$('#d0').value,b=$('#d1').value,o=[];for(let i=0;i<W.t.length;i++){const d=lday(W.t[i]);if(d<a||d>b)continue;if(sample){const dd=+d.slice(8);if(dd<10||dd>16)continue}o.push(i)}return o}
+
+/* ---------------- execução ---------------- */
+let R=null,tmr=null,busy=false;
+const msg=(s,f)=>{$('#pmsg').textContent=s;$('#pbar').style.width=(100*(f||0))+'%'};
+function schedule(){clearTimeout(tmr);tmr=setTimeout(run,700)}
+async function run(){if(busy){schedule();return}busy=true;try{const idx=indices(false);if(!idx.length){msg('Período sem dados.',0);return}
+  msg('Pré-tabelando o modelo de um diodo…',0.02);await tick();const t0=performance.now();
+  R=await simulate(P,W,idx,f=>msg(`Simulando… ${Math.round(f*100)} %`,f));R.idx=idx;
+  msg(`${idx.length.toLocaleString('pt-BR')} h simuladas em ${nf((performance.now()-t0)/1000,1)} s`,1);
+  renderDerived();renderKPI();const want=$('#day').value;const days=[...new Set(Array.from(R.t,lday))];R.days=days;
+  if(!days.includes(want))$('#day').value=days[Math.floor(days.length*0.78)];
+  renderDay();renderMonths();renderSankey()}catch(e){msg('Erro: '+e.message,0);console.error(e)}finally{busy=false}}
+$('#run').addEventListener('click',run);
+$('#d0').addEventListener('change',schedule);$('#d1').addEventListener('change',schedule);
+
+/* ---------------- indicadores ---------------- */
+function totals(R){const s=c=>{let a=0;for(const v of R[c])a+=v;return a};const n=R.t.length;
+  let eN=0,eD=0,tcS=0,tcN=0;for(let k=0;k<n;k++){if(R.Gp[k]>200){eN+=R.Ppv[k];eD+=R.sun[k];tcS+=R.Tc[k];tcN++}}
+  const h2=s('h2'),Ps=s('Ps');const pemDC=Ps*(1/(P.etaIC/100));
+  return{h2,w:s('perm')/1000,pv:s('Ppv'),dc:s('Pdc'),aux:s('Paux'),Ps,curt:s('curt'),unm:s('unm'),sun:s('sun'),Qu:s('Qu'),Qe:s('Qe'),Qc:s('Qc'),eta:eD?eN/eD*100:0,tc:tcN?tcS/tcN:0,
+    sec:h2?(Ps*(1/(P.etaIC/100)+P.bop/100/(P.etaInv/100)))/h2:0,stack:h2?Ps/h2:0,ch:R.Pb.reduce((a,v)=>a+(v<0?-v:0),0),dis:R.Pb.reduce((a,v)=>a+(v>0?v:0),0),mk:s('mk')/1000,pg:s('pg')/1000,hours:n,pemDC,pemOn:R.Ps.reduce((a,v)=>a+(v>0),0)}}
+function renderKPI(){const T=totals(R);R.T=T;const days=T.hours/24;
+  const k=[[nf(T.h2,1)+' kg','H₂ produzido',`${nf(T.h2/days*1000,0)} g/dia`],[nf(T.w,2)+' m³','permeado DCMD',`${nf(T.w*1000/days,0)} L/dia`],[nf(T.pv/1000,2)+' MWh','energia FV (CC)',`η média ${nf(T.eta,1)} %`],[nf(T.sec,1),'kWh/kg (SEC)',`pilha ${nf(T.stack,1)} kWh/kg`],[nf(T.tc,1)+' °C','T célula média (sol)',`G > 200 W/m²`],[nf(T.pemOn/T.hours*100,0)+' %','tempo de PEM ligado',`${nf(T.curt,0)} kWh vertidos`]];
+  $('#kpis').innerHTML=k.map(x=>`<div class="kpi"><b>${x[0]}</b><span>${x[1]} · ${x[2]}</span></div>`).join('')}
+function renderDerived(){const D=R.D;$('#derv').innerHTML=`<div><span>Potência de pico (STC)</span><b>${nf(D.kWp,2)} kWp</b></div><div><span>η STC do modelo · R<sub>s</sub></span><b>${nf(D.pv.etaStc*100,1)} % · ${nf(D.pv.Rs,3)} Ω</b></div><div><span>k<sub>nf</sub> · ρ<sub>nf</sub> (40 °C)</span><b>${nf(D.pr.k,3)} W/mK · ${nf(D.pr.rho,0)}</b></div><div><span>Re · h<sub>nf</sub>${P.hOv!==''&&+P.hOv>0?' (ANSYS)':''}</span><b>${nf(D.Re,0)} · ${nf(D.h,0)} W/m²K</b></div><div><span>UA célula→fluido</span><b>${nf(D.UA,1)} W/K·mód.</b></div><div><span>PEM: células · V<sub>nom</sub></span><b>${D.pem.Nc} · ${nf(D.pem.V(P.jNom),3)} V</b></div><div><span>PEM nominal real</span><b>${nf(D.pem.Pnom,2)} kW</b></div><div><span>Permeado antes do polimento</span><b class="${R.ok?'':'warn'}">${nf(R.ec0,0)} µS/cm</b></div>${D.pv.warn?`<p class="warn">${esc(D.pv.warn)}</p>`:''}${!R.ok?'<p class="warn">Sem polimento a água fica fora da especificação do PEM: o eletrolisador não recebe água.</p>':''}`}
+
+/* ---------------- fluxograma ---------------- */
+(function(){let s='';for(let i=0;i<8;i++){const a=i*Math.PI/4;s+=`<line x1="${64+31*Math.cos(a)}" y1="${58+31*Math.sin(a)}" x2="${64+39*Math.cos(a)}" y2="${58+39*Math.sin(a)}"/>`}$('#rays').innerHTML=s;
+  let p='';for(let i=0;i<4;i++){const x=40+i*66;p+=`<polygon points="${x},186 ${x+16},110 ${x+66},110 ${x+50},186" fill="url(#cells)" stroke="var(--ink)" stroke-width="1.4"/><polygon points="${x+50},186 ${x+66},110 ${x+68},112 ${x+53},188" fill="var(--mut)"/>`}$('#pv').innerHTML=p;
+  let st='';for(let i=0;i<14;i++)st+=`<rect x="${812+i*9}" y="90" width="7" height="${130}" fill="${i%2?'var(--mut)':'var(--rule)'}" stroke="var(--ink)" stroke-width=".6"/>`;
+  $('#stack').innerHTML=`<rect x="806" y="84" width="140" height="142" rx="4" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.6"/>`+st;
+  let v='';for(let i=0;i<7;i++)v+=`<path class="vp" d="M${392+i*26} 336 q4 6 0 12 q-4 6 0 12" stroke="var(--wat)" stroke-width="1.6" fill="none"/>`;$('#vap').innerHTML=v})();
+const LIM=['PEM parado','limitado pela potência','limitado pela água','PEM no nominal','sol + BESS','BESS (fora do sol)'];
+function dayIdx(d){const o=[];for(let k=0;k<R.t.length;k++)if(lday(R.t[k])===d)o.push(k);return o}
+function setFlow(sel,v,max){const els=document.querySelectorAll(sel);els.forEach(e=>{e.classList.toggle('off',!(v>1e-6));if(v>0)e.style.animationDuration=Math.max(.35,1.6-1.2*Math.min(1,v/max))+'s'})}
+function renderPFD(){if(!R)return;const di=dayIdx($('#day').value);if(!di.length)return;const h=+$('#hr').value;
+  let k=di.find(i=>((new Date(R.t[i]+tzms()).getUTCHours()+23)%24)===h);if(k===undefined)k=di[Math.min(h,di.length-1)];
+  const T=$('#day').value.split('-');const on=R.on[k]>0;const rh=W.hasRH&&Number.isFinite(R.RH[k]);
+  $('#now').textContent=`${T[2]}/${T[1]}/${T[0]} · ${String(h).padStart(2,'0')}h–${String(h+1).padStart(2,'0')}h`;
+  $('#lim').textContent=LIM[R.lim[k]];
+  $('#tG').textContent=`G = ${nf(R.Gp[k],0)} W/m² no plano`;
+  $('#tMet').textContent=`Tₐ ${nf(R.Ta[k],1)} °C · V_w ${nf(R.Vw[k],1)} m/s${rh?` · UR ${nf(R.RH[k],0)} %`:''}`;
+  $('#sun').style.opacity=Math.max(.15,Math.min(1,R.Gp[k]/900));
+  $('#tPV').textContent=`T célula ${nf(R.Tc[k],1)} °C · η ${nf(R.eta[k]*100,1)} %`;
+  $('#tPV2').textContent=`${nf(R.Ppv[k],2)} kW elétricos · ${nf(R.Qu[k],2)} kW ao nanofluido`;
+  $('#tB').textContent=`SOC ${nf(R.soc[k],0)} %`;$('#tB2').textContent=R.Pb[k]>0.001?`descarga ${nf(R.Pb[k],2)} kW`:R.Pb[k]<-0.001?`carga ${nf(-R.Pb[k],2)} kW`:'em repouso';
+  $('#soc').setAttribute('width',68*Math.max(0,Math.min(1,R.soc[k]/100)));
+  $('#tAux').textContent=`auxiliares ${nf(R.Paux[k],2)} kW`;
+  $('#tE').textContent=R.Ps[k]>0?`${nf(R.Ps[k],2)} kW · ${nf(R.V[k],3)} V · ${nf(R.j[k],2)} A/cm²`:'parado';
+  $('#tE2').textContent=`H₂ ${nf(R.h2[k]*1000,0)} g/h · vertimento ${nf(R.curt[k],2)} kW`;
+  $('#tH').textContent=`${nf(R.h2c[k]*1000,0)} g acumulados no dia`;
+  const hmax=Math.max(1e-6,R.D.pem.h2(P.jNom)*24);const hl=Math.min(1,R.h2c[k]/hmax)*148;$('#h2l').setAttribute('y',229-hl);$('#h2l').setAttribute('height',hl);
+  $('#tHot').textContent=on?`quente ${nf(R.Tout[k],1)} → ${nf(R.Tho[k],1)} °C`:'circuito desligado';
+  $('#tCold').textContent=on?`frio ${nf(R.Tci[k],1)} → ${nf(R.Tco[k],1)} °C · ${nf(R.perm[k],1)} L/h`:`frio ${nf(R.Tci[k],1)} °C`;
+  $('#tMk').textContent=`reposição ${nf(R.mk[k],1)} L/h`;$('#tPg').textContent=`purga ${nf(R.pg[k],1)} L/h`;
+  $('#tP1').textContent=`${nf(R.Ploop[k]*1000,0)} W · retorno ${nf(R.Tin[k],1)} °C`;
+  $('#tE101').textContent=`${nf(R.Qe[k]+R.Qc[k],2)} kW rejeitados · ventilador ${nf(R.Pfan[k]*1000,0)} W`;
+  const wl=Math.min(1,R.tw[k]/P.tankW)*128;$('#wl').setAttribute('y',459-wl);$('#wl').setAttribute('height',wl);
+  $('#tW').textContent=`${nf(R.tw[k],0)} L de ${nf(P.tankW,0)} L`;$('#tW2').textContent=`polimento ${nf(R.Ppol[k]*1000,0)} W`;
+  ['#gNF','#gCold'].forEach(s=>$(s).classList.toggle('off',!on));$('#gPerm').classList.toggle('off',!(R.perm[k]>0.01));
+  $('#vap').style.opacity=on&&R.perm[k]>0.01?1:0.12;
+  const mx=Math.max(1,R.D.kWp);setFlow('#feA',R.Pdc[k],mx);setFlow('#feP',R.Ps[k],mx);setFlow('#fH',R.h2[k],0.1);
+  const sw=v=>2+7*Math.min(1,v/mx);$('#eA').style.strokeWidth=sw(R.Pdc[k]);$('#eP').style.strokeWidth=sw(R.Ps[k]);$('#eB').style.strokeWidth=sw(Math.abs(R.Pb[k]));$('#eI').style.strokeWidth=sw(R.Paux[k]*3)}
+let playT=null;
+$('#play').addEventListener('click',()=>{if(playT){clearInterval(playT);playT=null;$('#play').textContent='▶ Reproduzir';return}
+  $('#play').textContent='❚❚ Pausar';playT=setInterval(()=>{let h=+$('#hr').value+1;if(h>23){h=0;const i=R.days.indexOf($('#day').value);$('#day').value=R.days[(i+1)%R.days.length];renderDay()}$('#hr').value=h;renderPFD()},450)});
+$('#hr').addEventListener('input',renderPFD);$('#day').addEventListener('change',()=>{renderDay()});
+
+/* ---------------- gráficos ---------------- */
+function chart(svg,ser,o={}){const draw=()=>{const W_=svg.clientWidth,H=svg.clientHeight;if(!W_)return;const m={l:44,r:o.r?44:12,t:10,b:24},w=W_-m.l-m.r,h=H-m.t-m.b,n=ser[0].y.length;if(!n){svg.innerHTML='';return}
+  const L=ser.filter(s=>!s.right),Rr=ser.filter(s=>s.right);const rng=a=>{let lo=Infinity,hi=-Infinity;for(const s of a)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}if(!Number.isFinite(lo))return[0,1];if(o.zero){lo=Math.min(0,lo)}if(hi-lo<1e-9)hi=lo+1;const p=(hi-lo)*0.06;return[o.zero&&lo>=0?0:lo-p,hi+p]};
+  const [a0,a1]=o.ly||rng(L),[b0,b1]=o.ry||(Rr.length?rng(Rr):[0,1]);const X=i=>m.l+(n<2?w/2:i*w/(n-1)),Y=(v,r)=>m.t+h-(v-(r?b0:a0))/((r?b1-b0:a1-a0))*h;
+  const nt=h<160?3:5;let g='';for(let i=0;i<=nt;i++){const v=a0+(a1-a0)*i/nt,y=Y(v);g+=`<line x1="${m.l}" x2="${m.l+w}" y1="${y}" y2="${y}" stroke="var(--rule)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end">${nf(v,Math.abs(a1-a0)<5?1:0)}</text>`;
+    if(Rr.length){const rv=b0+(b1-b0)*i/nt;g+=`<text x="${m.l+w+6}" y="${y+4}">${nf(rv,0)}</text>`}}
+  const step=W_<520?6:3;for(let i=0;i<n;i+=step)g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${o.xl?o.xl[i]:i}</text>`;
+  if(o.ylab)g+=`<text x="4" y="${m.t+8}">${esc(o.ylab)}</text>`;
+  for(const s of ser){const r=!!s.right;if(s.bar){const bw=Math.max(2,w/n*0.6);for(let i=0;i<n;i++){const v=s.y[i];if(!(Math.abs(v)>1e-9))continue;const y0=Y(Math.max(0,r?b0:a0),r),y1=Y(v,r);g+=`<rect x="${X(i)-bw/2}" y="${Math.min(y0,y1)}" width="${bw}" height="${Math.abs(y1-y0)}" fill="${s.c}" opacity=".55"/>`}continue}
+    let pen=0;const d=Array.from(s.y,(v,i)=>{if(!Number.isFinite(v)){pen=0;return''}const c=`${pen?'L':'M'}${X(i).toFixed(1)} ${Y(v,r).toFixed(1)}`;pen=1;return c}).join('');if(!d)continue;
+    if(s.fill)g+=`<path d="${d}L${X(n-1)} ${Y(Math.max(a0,0))}L${X(0)} ${Y(Math.max(a0,0))}Z" fill="${s.c}" opacity=".16"/>`;
+    g+=`<path d="${d}" fill="none" stroke="${s.c}" stroke-width="${s.w||2}" ${s.dash?'stroke-dasharray="3 3"':''}/>`}
+  if(o.mark!=null)g+=`<line x1="${X(o.mark)}" x2="${X(o.mark)}" y1="${m.t}" y2="${m.t+h}" stroke="var(--ink)" stroke-width="1" opacity=".4"/>`;
+  if(a0<0&&a1>0)g+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)"/>`;
+  svg.innerHTML=g};svg._draw=draw;draw()}
+const ros=new ResizeObserver(es=>{for(const e of es)e.target._draw&&e.target._draw()});['#cP','#cT','#cW','#sk'].forEach(s=>ros.observe($(s)));
+function renderDay(){if(!R)return;const di=dayIdx($('#day').value);if(!di.length)return;const g=c=>di.map(k=>R[c][k]);const xl=di.map(k=>String((new Date(R.t[k]+tzms()).getUTCHours()+23)%24));
+  const d=$('#day').value.split('-');$('#dayT').textContent=`Operação do dia ${d[2]}/${d[1]}/${d[0]}`;const mk=+$('#hr').value;
+  chart($('#cP'),[{y:g('Pdc'),c:'var(--el)',fill:1},{y:g('Ps'),c:'var(--h2)',w:2.5},{y:g('Paux'),c:'var(--aux)'},{y:g('Pb'),c:'var(--bat)',bar:1},{y:g('soc'),c:'var(--ink)',right:1,dash:1,w:1.5}],{xl,zero:1,r:1,ry:[0,100],ylab:'kW',mark:mk});
+  chart($('#cT'),[{y:g('Ta'),c:'var(--mut)'},{y:g('Tc'),c:'var(--heat)',w:2.5},{y:di.map(k=>R.on[k]?R.Tout[k]:NaN),c:'var(--heat2)'},{y:di.map(k=>R.on[k]?R.Tci[k]:NaN),c:'var(--wat)'}],{xl,ylab:'°C',mark:mk});
+  chart($('#cW'),[{y:g('perm'),c:'var(--wat)',bar:1},{y:di.map(k=>R.h2[k]*1000),c:'var(--h2)',right:1,w:2.5}],{xl,zero:1,r:1,ylab:'L/h',mark:mk});
+  renderPFD()}
+function renderMonths(){const H={},Wm={};for(let k=0;k<R.t.length;k++){const d=lday(R.t[k]).slice(0,7);H[d]=(H[d]||0)+R.h2[k];Wm[d]=(Wm[d]||0)+R.perm[k]/1000}
+  const rows=(o,c,dd)=>{const ks=Object.keys(o).sort(),mx=Math.max(...Object.values(o),1e-9);const yrs=new Set(ks.map(x=>x.slice(0,4))).size>1;
+    return ks.map(x=>`<div class="r"><span>${MES[+x.slice(5)-1]}${yrs?' '+x.slice(2,4):''}</span><div class="t"><i style="width:${100*o[x]/mx}%;background:${c}"></i></div><span class="n">${nf(o[x],dd)}</span></div>`).join('')};
+  $('#mH').innerHTML=rows(H,'var(--h2)',2);$('#mW').innerHTML=rows(Wm,'var(--wat)',2)}
+
+/* ---------------- Sankey ---------------- */
+function renderSankey(){const T=R.T,svg=$('#sk');const st=T.ch*(1-P.etaC/100),dl=T.dis*(1/(P.etaD/100)-1);
+  const opt=T.sun*(1-P.tau),thl=Math.max(0,T.sun*P.tau-T.pv-T.Qu);const mppt=T.pv-T.dc;const pemDC=T.Ps*(1/(P.etaIC/100)+P.bop/100/(P.etaInv/100));
+  const h2e=T.h2*39.41,stackL=Math.max(0,T.Ps-h2e),convL=pemDC-T.Ps;const busOut=pemDC+T.aux+T.ch+T.curt;
+  const qmix=Math.max(0,T.Qu-T.Qe-T.Qc);
+  const N=[['sun','Sol no plano',0,'var(--el)'],['bd','Descarga do BESS',1,'var(--bat)'],['pv','Elétrica FV',1,'var(--el)'],['qu','Calor ao nanofluido',1,'var(--heat)'],['lo','Perdas ópticas',1,'var(--mut)'],['lt','Perdas térmicas',1,'var(--mut)'],
+    ['bus','Barramento CC',2,'var(--el)'],['mp','Perdas MPPT',2,'var(--mut)'],['md','MS-101 DCMD',2,'var(--heat)'],['mx','Purga e reposição',2,'var(--heat2)'],
+    ['pem','EL-101 PEM',3,'var(--h2)'],['aux','Auxiliares',3,'var(--aux)'],['bc','Carga do BESS',3,'var(--bat)'],['cu','Vertimento',3,'var(--mut)'],['ev','Evaporação (permeado)',3,'var(--wat)'],['cd','Condução na membrana',3,'var(--heat2)'],
+    ['h2','H₂ (PCS)',4,'var(--h2)'],['sh','Calor da pilha + conversão',4,'var(--mut)']];
+  const Lk=[['sun','pv',T.pv],['sun','qu',T.Qu],['sun','lo',opt],['sun','lt',thl],['pv','bus',T.dc],['pv','mp',mppt],['bd','bus',T.dis],['qu','md',T.Qe+T.Qc],['qu','mx',qmix],
+    ['bus','pem',pemDC],['bus','aux',T.aux],['bus','bc',T.ch],['bus','cu',T.curt],['md','ev',T.Qe],['md','cd',T.Qc],['pem','h2',h2e],['pem','sh',stackL+convL]].filter(l=>l[2]>1e-6);
+  $('#skN').textContent=`Do sol ao hidrogênio: kWh acumulados no período. Eficiência sol→H₂ (PCS) = ${nf(h2e/T.sun*100,2)} %; perdas no BESS ${nf(st+dl,0)} kWh.`;
+  svg._draw=()=>{const W_=svg.clientWidth,H=svg.clientHeight;if(!W_)return;const cols=5,nw=12,mL=8,mR=200,gap=12,top=8;
+    const nd={};N.forEach(n=>nd[n[0]]={id:n[0],l:n[1],c:n[3],col:n[2],in:0,out:0});Lk.forEach(l=>{nd[l[0]].out+=l[2];nd[l[1]].in+=l[2]});
+    const vis=Object.values(nd).filter(n=>n.in+n.out>0),SL=34,vv=n=>Math.max(n.in,n.out);let k=Infinity;
+    for(let c=0;c<cols;c++){const a=vis.filter(n=>n.col===c);if(!a.length)continue;const s=a.reduce((x,n)=>x+vv(n),0),avail=H-2*top-gap*(a.length-1);let kc=avail/s;
+      for(let it=0;it<4;it++){const sm=a.filter(n=>vv(n)*kc<SL);const big=s-sm.reduce((x,n)=>x+vv(n),0);if(big<=0)break;kc=(avail-SL*sm.length)/big}k=Math.min(k,kc)}
+    for(let c=0;c<cols;c++){let y=top;vis.filter(n=>n.col===c).forEach(n=>{n.x=mL+c*(W_-mL-mR-nw)/(cols-1);n.y=y;n.h=Math.max(1,vv(n)*k);y+=Math.max(n.h,SL)+gap;n.so=0;n.ti=0})}
+    let g='';for(const l of Lk){const a=nd[l[0]],b=nd[l[1]],w=l[2]*k,y0=a.y+a.so+w/2,y1=b.y+b.ti+w/2;a.so+=w;b.ti+=w;const x0=a.x+nw,x1=b.x,mx=(x0+x1)/2;
+      g+=`<path d="M${x0} ${y0}C${mx} ${y0} ${mx} ${y1} ${x1} ${y1}" stroke="${b.c}" stroke-width="${Math.max(1,w)}" fill="none" opacity=".28"><title>${esc(a.l)} → ${esc(b.l)}: ${nf(l[2],0)} kWh</title></path>`}
+    const fv=v=>v>=1e4?nf(v/1000,1)+' MWh':nf(v,0)+' kWh';
+    for(const n of vis){g+=`<rect x="${n.x}" y="${n.y}" width="${nw}" height="${n.h}" fill="${n.c}"/>`;const yy=n.y+n.h/2;
+      g+=`<text x="${n.x+nw+5}" y="${yy-1}" style="fill:var(--ink);font-size:13px;paint-order:stroke;stroke:var(--bg);stroke-width:4px">${esc(n.l)}</text><text x="${n.x+nw+5}" y="${yy+14}" style="paint-order:stroke;stroke:var(--bg);stroke-width:4px">${fv(Math.max(n.in,n.out))}</text>`}
+    svg.innerHTML=g};svg._draw()}
+
+/* ---------------- OAT ---------------- */
+const OAT=[['Gmul','Irradiância','m'],['Taoff','Temperatura ambiente (± 2 °C)','a',2],['Vwmul','Velocidade do vento','m'],['nMod','Número de módulos PVT','m'],['phi','Fração de nanopartículas φ','m'],['mMod','Vazão do nanofluido','m'],
+  ['Am','Área de membrana','m'],['Bm','Coef. da membrana B_m','m'],['hf','h lado quente (DCMD)','m'],['mCold','Vazão do lado frio','m'],['Pnom','Potência nominal do PEM','m'],['Top','T operação do PEM (± 5 °C)','a',5],['Eb','Capacidade do BESS','m']];
+$('#oRun').addEventListener('click',async()=>{if(busy||!W)return;busy=true;const rk=$('#oR').value,dp=Math.max(1,+$('#oD').value||20)/100,idx=indices($('#oS').value==='s');
+  if(!idx.length){busy=false;return}const resp=T=>({h2:T.h2,w:T.w,eta:T.eta,tc:T.tc,sec:T.sec})[rk];const tot=OAT.length*2+1;let c=0;
+  try{const base=resp(totals(await simulate(P,W,idx)));c++;const out=[];
+    for(const o of OAT){const r=[];for(const s of[-1,1]){const Q=Object.assign({},P);if(o[2]==='a')Q[o[0]]=P[o[0]]+s*o[3];else{Q[o[0]]=P[o[0]]*(1+s*dp);if(o[0]==='nMod')Q.nMod=Math.max(1,Math.round(Q.nMod))}
+        if(o[0]==='phi'&&P.np==='none'){r.push(base);c++;continue}const Rq=await simulate(Q,W,idx);r.push(resp(totals(Rq)));c++;msg(`OAT ${c}/${tot}`,c/tot);await tick()}out.push({l:o[1],lo:r[0],hi:r[1]})}
+    const pc=v=>base?(v-base)/Math.abs(base)*100:0;out.forEach(o=>{o.dl=pc(o.lo);o.dh=pc(o.hi);o.s=Math.max(Math.abs(o.dl),Math.abs(o.dh))});out.sort((a,b)=>b.s-a.s);
+    const mx=Math.max(...out.map(o=>o.s),1e-9);const unit={h2:'kg',w:'m³',eta:'%',tc:'°C',sec:'kWh/kg'}[rk];
+    $('#tor').innerHTML=`<p class="note">Caso-base: ${nf(base,2)} ${unit}. Barra clara = parâmetro −Δ; barra escura = +Δ (temperaturas: ±°C).</p>`+out.map(o=>{const bar=(v,dark)=>{const w=Math.abs(v)/mx*50;return`<i style="left:${v<0?50-w:50}%;width:${w}%;background:var(--ink);opacity:${dark?.85:.3}"></i>`};
+      return`<div class="r"><span>${esc(o.l)}</span><div class="t">${bar(o.dl,0)}${bar(o.dh,1)}</div><span class="n">${o.dl>=0?'+':''}${nf(o.dl,1)} % / ${o.dh>=0?'+':''}${nf(o.dh,1)} %</span></div>`}).join('');
+    msg('OAT concluída',1)}catch(e){msg('Erro na OAT: '+e.message,0)}finally{busy=false}});
+
+/* ---------------- exportação ---------------- */
+function csv(){const H=['data_hora_local','G_horiz_Wm2','G_plano_Wm2','Ta_C',...(W.hasRH?['UR_pct']:[]),'Vw_ms','T_celula_C','T_nf_entrada_PVT_C','T_nf_saida_PVT_C','T_quente_saida_DCMD_C','T_frio_entrada_C','T_frio_saida_C','P_FV_kW','P_CC_kW','P_aux_kW','P_bomba_nf_kW','P_bomba_fria_kW','P_ventilador_kW','P_polimento_kW','P_PEM_pilha_kW','P_BESS_kW_desc+','SOC_pct','vertimento_kW','deficit_kW','Q_nanofluido_kW','Q_evap_kW','Q_cond_kW','permeado_L_h','reposicao_L_h','purga_L_h','TK_W_L','H2_kg_h','H2_acum_dia_kg','V_celula_V','j_A_cm2','situacao'];
+  const f=(v,d=3)=>Number.isFinite(v)?v.toFixed(d).replace('.',','):'';const L=[H.join(';')];
+  for(let k=0;k<R.t.length;k++){const d=new Date(R.t[k]+tzms()-3600e3);const ts=`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}:00`;
+    L.push([ts,f(R.G[k],1),f(R.Gp[k],1),f(R.Ta[k],2),...(W.hasRH?[f(R.RH[k],1)]:[]),f(R.Vw[k],2),f(R.Tc[k],2),f(R.Tin[k],2),f(R.Tout[k],2),f(R.Tho[k],2),f(R.Tci[k],2),f(R.Tco[k],2),f(R.Ppv[k]),f(R.Pdc[k]),f(R.Paux[k]),f(R.Ploop[k],4),f(R.Pcold[k],4),f(R.Pfan[k],4),f(R.Ppol[k],4),f(R.Ps[k]),f(R.Pb[k]),f(R.soc[k],2),f(R.curt[k]),f(R.unm[k]),f(R.Qu[k]),f(R.Qe[k]),f(R.Qc[k]),f(R.perm[k]),f(R.mk[k]),f(R.pg[k]),f(R.tw[k],1),f(R.h2[k],5),f(R.h2c[k],4),f(R.V[k],4),f(R.j[k],4),LIM[R.lim[k]]].join(';'))}
+  return'﻿'+L.join('\r\n')}
+function report(){const T=R.T,D=R.D,m=W.meta;const p=PD.map(d=>`- ${d.l}: ${P[d.id]===''?'(correlação)':P[d.id]} ${d.u||''}${d.p?' [prov.]':''}`).join('\n');
+  return`SIMULADOR H2V PVT–DCMD–PEM — RELATÓRIO
+Estação: ${m.name||''} ${m.uf||''} (${m.code||''}), lat ${nf(m.lat,3)}, lon ${nf(m.lon,3)}
+Período: ${$('#d0').value} a ${$('#d1').value} (${T.hours} h)
+Qualidade dos dados: ${m.q||''}
+
+RESULTADOS
+- H2 produzido: ${nf(T.h2,2)} kg (${nf(T.h2/(T.hours/24)*1000,0)} g/dia)
+- Permeado DCMD: ${nf(T.w,3)} m³; reposição ${nf(T.mk,3)} m³; purga ${nf(T.pg,3)} m³
+- Energia solar no plano: ${nf(T.sun,0)} kWh; FV (CC bruta): ${nf(T.pv,0)} kWh; calor ao nanofluido: ${nf(T.Qu,0)} kWh
+- η elétrica média (G>200): ${nf(T.eta,2)} %; T célula média (G>200): ${nf(T.tc,2)} °C
+- Auxiliares (CC): ${nf(T.aux,0)} kWh; PEM (pilha): ${nf(T.Ps,0)} kWh; vertimento: ${nf(T.curt,0)} kWh; déficit: ${nf(T.unm,1)} kWh
+- BESS: carga ${nf(T.ch,0)} kWh, descarga ${nf(T.dis,0)} kWh
+- SEC do sistema PEM: ${nf(T.sec,2)} kWh/kg; pilha: ${nf(T.stack,2)} kWh/kg
+- Evaporação na DCMD: ${nf(T.Qe,0)} kWh; condução: ${nf(T.Qc,0)} kWh; eficiência térmica da DCMD: ${nf(T.Qe/(T.Qe+T.Qc)*100,1)} %
+
+DERIVADOS
+- ${nf(D.kWp,2)} kWp; Rs calibrada ${nf(D.pv.Rs,4)} Ω; h_nf ${nf(D.h,0)} W/m²K (Re ${nf(D.Re,0)}); UA ${nf(D.UA,2)} W/K por módulo
+- k_nf ${nf(D.pr.k,4)} W/mK; ρ_nf ${nf(D.pr.rho,1)} kg/m³; cp_nf ${nf(D.pr.cp,0)} J/kgK
+- PEM: ${D.pem.Nc} células, V_nom ${nf(D.pem.V(P.jNom),3)} V, P_nom ${nf(D.pem.Pnom,2)} kW, V_rev ${nf(D.pem.Erev,4)} V
+
+PARÂMETROS ([prov.] = valor provisório da literatura)
+${p}
+`}
+let dlNS=null;(async()=>{try{dlNS=await window.claude?.use?.('downloads')}catch(e){}})();
+async function save(name,data,type){try{if(dlNS){await dlNS.save({filename:name,data});return'Arquivo oferecido para download.'}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();return'Download iniciado. Se nada aparecer, use “Copiar”.'}catch(e){return'Download recusado: use “Copiar”.'}}
+const fn=ext=>`simulacao_h2v_${(W.meta.code||'est').replace(/\W/g,'')}_${$('#d0').value}_${$('#d1').value}.${ext}`;
+$('#dlC').addEventListener('click',async()=>{if(R)$('#xmsg').textContent=await save(fn('csv'),csv(),'text/csv')});
+$('#dlR').addEventListener('click',async()=>{if(R)$('#xmsg').textContent=await save(fn('txt'),report(),'text/plain')});
+const cp=async t=>{try{await navigator.clipboard.writeText(t);$('#xmsg').textContent='Copiado.'}catch(e){$('#xmsg').textContent='A cópia foi recusada pelo navegador.'}};
+$('#cpC').addEventListener('click',()=>R&&cp(csv()));$('#cpR').addEventListener('click',()=>R&&cp(report()));
+$('#cpP').addEventListener('click',()=>cp(JSON.stringify(P,null,1)));
+$('#apP').addEventListener('click',()=>{try{const o=JSON.parse($('#pin').value);for(const k in o)if(k in P)P[k]=o[k];saveP();renderParams();run()}catch(e){msg('JSON inválido',0)}});
+$('#reset').addEventListener('click',()=>{P=defP();saveP();renderParams();run()});
+
+/* ---------------- início ---------------- */
+loadP();renderParams();W=sampleData();setRange(true);$('#day').value='2025-10-15';run();
+}
+</script>
+</body>
+</html>
